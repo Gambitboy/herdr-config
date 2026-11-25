@@ -1,0 +1,384 @@
+# Local setup
+
+**Rule for agents:** every change you make to Herdr (a layout, a mod, keys,
+settings, shared state the mods use) gets documented in this file in the same
+task. Describe what exists now: files, data and behaviour.
+
+Custom features built on top of the Herdr app. Shipped layouts and mods are
+read-only, so every feature here is a clone or a new mod.
+
+## Saved spaces
+
+The sidebar lists saved spaces, Orca style: folders that stay in the list even
+when nothing is open in them.
+
+- **Layout:** `layouts/saved-spaces.json`, a clone of `main` whose `spaces`
+  block uses the `saved-spaces` mod, with the clones below in place of
+  `tabs`, `menu` and `workspace-status`.
+- **Keys:** `keys.json` is per computer. `keys.macos.json` and
+  `keys.linux.json` are the tracked copies: copy the one for the computer to
+  `keys.json`, and copy edits back. macOS uses Cmd; Linux keeps off Super
+  (Omarchy's Hyprland takes it) and uses Ctrl-Shift, Ctrl-Alt and Alt.
+  Cmd-T (Ctrl-Shift-T on Linux) runs `saved-tabs.new-tab` and Cmd-P
+  (Ctrl-Shift-Space on Linux) runs `mod.open:saved-picker`.
+- **Mods:**
+  - `mods/saved-spaces/`: the sidebar list, a clone of `spaces`.
+  - `mods/saved-spaces-menu/`: the + menu, the right-click menus (spaces,
+    groups, tabs, worktrees), the group picker and the colour picker.
+  - `mods/saved-tabs/`: the tab bar, a clone of `tabs`. Its + opens
+    `saved-new-menu`, its right-click opens `saved-menu`; it runs the key
+    command `saved-tabs.new-tab`.
+  - `mods/saved-new-menu/`: the tab bar's + menu, a clone of `new-menu`.
+  - `mods/saved-menu/`: tab and terminal right-click menu, a clone of
+    `menu` (the layout's `terminal_menu`).
+  - `mods/saved-picker/`: Cmd-P picker, a clone of `picker`.
+  - `mods/saved-status/`: the status bar, a clone of `workspace-status`,
+    with a Hotkeys button left of the commands hint, the Connect, CPU · Mem and Usage buttons, the Keep awake and Ports buttons, and the Features icon right of the commands hint.
+  - `mods/saved-spaces-dialog/`: the Delete, Close, Rename, New group,
+    Rename group, Delete group and Delete worktree dialogs.
+- **Data:** `shared("saved.spaces")`, stored in `shared.json`:
+  `[{ id, name, folder, space, opening, openAt, group }]`. `space` is the id of the live
+  Herdr space opened for the entry, or null. `opening` is set while a new
+  space is starting and cleared once the sidebar links it (10 s limit).
+  The sidebar links an entry only to a space that appeared after `opening`
+  was set, never to a space that already existed. `openAt` is the folder the
+  space is opening in when that is one of its worktrees, else null; the new
+  space must be in that folder to be linked.
+  `group` is a group id, or null/absent for an ungrouped space.
+  Groups: `shared("saved.groups")`: `[{ id, name, color, folded }]`, in
+  display order. `color` is a palette name (`ansi1`–`ansi6`).
+  Avatar colors use `shared("space.colors")`, keyed by entry id.
+  Open spaces only: `shared("saved.openOnly")`, true while on.
+  Multi-selection: `shared("saved.selection")`: `["e:<entry id>" | "s:<space id>"]`;
+  keys for spaces that no longer exist are dropped automatically.
+
+### Behaviour
+
+- **+** opens a menu: "Home (~)" (hidden while a space at home is saved) or "Add Folder(s)" (the folder picker, several folders at once: `osascript` on macOS, `zenity` on Linux; each becomes its own space).
+  The new space is named after the folder (`~` for home) and opens a
+  terminal there.
+- The filter icon left of **+** toggles open spaces only
+  (`shared("saved.openOnly")`, lit while on): the saved spaces with
+  something open, in sidebar order, then the unsaved ones, as one list
+  without group cards or the **Not saved** divider.
+- Ungrouped saved spaces are listed first, then groups as cards, then
+  **Not saved**. Drag reorders spaces within their own group (or among the
+  ungrouped ones); spaces never drag between groups.
+- A group card has a title bar with a coloured dot, its name and a count.
+  Click the title to fold or unfold it. Drag the title to reorder groups.
+  Right-click it: Add Folder(s) (adds the new spaces straight into the
+  group), Rename group, Change colour… (Teal, Orange, Blue, Purple,
+  Green, Pink), Close all spaces… (when any are open; asks first, they
+  stay saved), Delete group…. A new group gets the least-used colour.
+- Delete group asks: Move spaces out (they become ungrouped) or Delete
+  spaces too (closes everything open in them).
+- A saved space with nothing open is dimmed. Clicking it opens a terminal in
+  its folder. Clicking one that is open switches to it.
+- An open space (saved or not) with 2 or more tabs shows its tab count on the right
+  and no branch on its own row (each tab shows its branch). Click the count to
+  unfold a list of its tabs below the row (4px apart). Each tab shows its
+  program icon, its label as the tab bar labels it, its git branch (the
+  branch where its terminal is now, as a bordered tag cut to 10 characters),
+  and its agent status as the Agents list draws it (spinner, ring, dot,
+  Needs you); click a tab to show it. Hovering a cut branch shows it whole:
+  in the tag when the full name fits the row (estimated at about 6.3px a
+  character from the sidebar width), else in a tooltip.
+  Right-click a tab: Copy path (its terminal's current folder), Copy
+  branch (when it has one), Open in Finder (Open in Files on Linux). Which rows are unfolded is not saved.
+- A saved space (open or dimmed) in a git repo with other worktrees (from
+  `git worktree list`, less its saved folder and missing ones)
+  shows their count and a branch icon, left of the tab count. Click it to
+  unfold them below the row: branch icon, folder name, branch tag (cut and
+  hovered as on tabs). A worktree with a tab in it (a terminal in its folder
+  or below) is lit; clicking it shows that tab (the active one if it is
+  there). Clicking one without a tab opens a new tab in this space in its
+  folder; on a dimmed space it opens the space with its first
+  terminal there. A row unfolds either its tabs or its worktrees, not both.
+  Right-click a worktree: Close (when it has tabs: closes them), Delete….
+  Delete asks first, with an "Also delete branch <name>" checkbox (unticked).
+  It runs `git worktree remove`, then closes its tabs, then `git branch -d`
+  when ticked. If git refuses, its error shows in the dialog with Cancel and
+  Delete anyway (`--force`; for the branch, `-D`).
+- Right-click a saved space: Copy path, Open in Finder (Open in Files on Linux), Rename, Add to group… (Move to
+  group… when grouped), Remove from group (when grouped), Close (when
+  open: closes its tabs and keeps it saved, dimmed), Delete…. The group
+  picker lists Create new group… and the other groups. Delete asks first,
+  removes it from the list and closes everything open in it.
+- Spaces not in the saved list (made by New worktree, agents, scripts) are
+  listed under **Not saved**, which is hidden when there are none. Right-click: Save, Copy path, Open in Finder (Open in Files on Linux), Rename, Close….
+  Close asks first.
+- New tabs start in their space's folder (a saved space's folder, else
+  the space's own), never where the focused terminal has cd'd to. A space
+  at home (~) keeps Herdr's default: the focused terminal's folder. This
+  covers the tab bar + menu, Cmd-T, tab right-click New tab and the Cmd-P
+  picker; each cloned mod wraps `run` with this rule. Splits (Cmd-D,
+  Cmd-Shift-D, pane header, right-click) keep Herdr's default.
+- Only one saved space may be at home (~). + > Home (~) or Add Folder(s)
+  on the home folder shows that saved space instead of adding another,
+  and Save is not offered for a space at home while one is saved.
+- Paths show nowhere on hover. Copy path is the way to get them.
+- Shift-click a space (saved or unsaved) to add it to the selection, or to
+  take it out again; selected rows get an accent outline. A plain click
+  clears the selection. With more than one selected, right-clicking any
+  space opens the bulk menu: Save N (unsaved ones), Move N to group…,
+  Remove from group, Close N… (asks first), Delete N… (saved ones, asks
+  first). Each bulk action clears the selection.
+- Dialogs: Enter runs the main action, Esc cancels. Delete group has two
+  actions: ←/→ or Tab moves the highlight (outlined; the other fades) and
+  Enter runs the highlighted one. Menus close before opening a dialog so
+  the dialog keeps the keyboard.
+
+## Hotkeys
+
+The status bar's **Hotkeys** button (left of "⌘⇧P commands", with a divider
+between them) opens a popup of the hotkeys worth knowing, in two columns:
+Tabs and Panes; Spaces, Agents and App. Keys are read live from
+`keys.json`, so rebinding updates it, and unbound actions are left out.
+"All keybinds…" opens Herdr's full list. Esc closes it.
+
+- **Mod:** `mods/hotkeys/` (popup, 600×400), opened from `saved-status`.
+- **Clipboard keys:** in a terminal, `keys.json` binds Ctrl-Shift-C to
+  `terminal.copy` and Ctrl-Shift-V to `terminal.paste`. On Omarchy, Hyprland
+  takes Super+C and Super+V and sends those two chords to windows tagged
+  `terminal`; `~/.config/hypr/hyprland.lua` gives `herdr-app` that tag.
+
+## Keep awake
+
+The status bar's **Keep awake** button (left of Hotkeys, with a divider
+between them): a coffee cup, the mode (On, Agent or Off) and a dot, green
+while the Mac is being kept awake. It opens a popup: Keep computer awake,
+with the mode and "· Active" while it is kept awake, and On (keep this
+computer awake continuously), Agent (stay awake while an agent is working)
+and Off (allow normal system sleep behavior). ↑/↓ move, Enter picks, Esc
+closes. The mode is `shared("awake.mode")`, Off by default.
+
+`saved-status` checks every 3 s (`mods/saved-status/awake.js`): while On, or
+Agent with any agent working, it runs `/usr/bin/caffeinate -i -s -w <Herdr
+app pid>` on macOS, or on Linux `systemd-inhibit --what=idle:sleep` holding
+`tail --pid=<Herdr app pid>` (either ends when Herdr quits), else it stops
+that process. Whether
+it runs is `shared("awake.active")`.
+
+With Omarchy, its coffee icon (the `~/.local/state/omarchy/indicators/stay-awake`
+switch, set with `omarchy-toggle-idle`) mirrors whether Herdr keeps the computer
+awake. Switching the icon sets the mode: lit is On, unlit is Off. An icon lit
+when Herdr starts turns the mode On. The icon stays as it is when Herdr quits.
+
+- **Mod:** `mods/awake/` (popup, 260×196, and `coffee.svg`), opened from `saved-status`.
+
+## Ports
+
+The status bar's **Ports** button (right of Keep awake, with a divider
+on each side): a plug and how many TCP ports are listening (`lsof`, counted
+by port), read every 3 s by `saved-status`.
+
+It opens the Ports popup, refreshed every 3 s: listening TCP ports and open
+UDP ports (`lsof -nP`) with their processes (`ps`). Header: ports,
+processes and favorites counts, and when it last updated. A search box
+(process name, path or pid) and a ports box ("3000-3999", "5432", or several
+separated by commas). Chips: TCP and UDP (TCP on by default), ★ (favorites
+only), addresses (All addresses, Local only, Network; click cycles), Sort by
+Name, PID or Port, and ascending or descending.
+
+Favorites (`shared("ports.favorites")`: [port]) list first: star, port, and
+the process holding it (green dot, name, pid) or "offline", with Open and
+Copy. Then processes: name (the executable's file name), pid, its first
+three ports (+N more), the Herdr space and tab it runs in when it was
+started from a Herdr terminal (the space's avatar and "space › tab", found
+by walking its parent processes to a terminal's shell), and a Network tag when
+it listens on all addresses (reachable from other devices). Expanding a process lists its addresses, each
+with a star, Open (`http://localhost:<port>` in the browser), Copy
+(`localhost:<port>`) and End (stops the process with `kill`; press it twice).
+
+Keys, while not typing: ↑/↓ or j/k move, space expands, enter opens, f
+favorites, x ends (twice), c copies, / search, p ports box, t TCP, u UDP,
+a addresses, s sort, d direction, r refresh, Esc closes. In a box, Esc,
+↓ or Enter go back to the list. The footer lists the keys, or what just
+happened.
+
+- **Mod:** `mods/ports/` (popup, 640×560, and `plug.svg`), opened from `saved-status`.
+
+## Connect
+
+The status bar's **Connect** button (right of the agents count, with a
+divider between them) opens a popup with what the Herdr mobile app needs to
+connect to this Mac. On top, Phone: a green dot and Connected (or "N
+connected") while an SSH session runs `herdr-core connect` (or `hc connect`) (what the app runs), else a red dot and Not connected. The button's text is
+green or red the same way. `saved-status` checks every 3 s from `ps`
+(`mods/saved-status/linked.js`) and shares the count as
+`shared("connect.phones")` for the popup. Below: Machine (the computer name), Wi-Fi IP (`en0`),
+Tailscale IP, Username, and Port (the SSH port from `sshd_config`, else 22,
+marked "Remote Login is off" when nothing answers on it). Click a row to
+copy its value. Esc closes.
+
+- **Mod:** `mods/connect/` (popup, 320×220), opened from `saved-status`.
+
+## Resources
+
+The status bar's **CPU · Mem** button (right of Connect, with a divider
+between them) shows the Mac's CPU and memory load as percentages; each number
+turns amber from 70% and red from 90%. `saved-status` reads them every 3 s
+(`mods/saved-status/load.js`: CPU is every process's `ps` share over the
+core count; memory is app memory, wired and compressed from `vm_stat` over
+the total. On Linux, CPU is the busy share of `/proc/stat` since the last
+read; memory is MemTotal less MemAvailable from `/proc/meminfo`) and shares
+them as `shared("resources.mac")`.
+
+The button opens the Resources popup, a view only, refreshed every 2 s while
+open. On top: the Mac's CPU and memory (used / total GB), then memory by kind
+(Herdr, Agents: tabs running an agent, Other terminals) as a legend and a
+stacked bar. Below, CPU and memory laid out like the sidebar: ungrouped saved
+spaces, then groups as cards (never folded), then Not saved, each space with
+its tabs under it (program icon and label as the sidebar draws them). Spaces
+with nothing open are left out. A tab's use is each of its terminals' shell
+(pid from `hc get`) and everything under it; a tab's CPU is its share of
+the whole Mac (`ps` per-core figures over the core count; on Linux, its share of all cores' time since the last refresh, from `/proc/<pid>/stat` against `/proc/stat`). Last row: Herdr (app and core), the Herdr app and
+herdr-core processes outside the terminals. Esc closes.
+
+- **Mod:** `mods/resources/` (popup, 460×480), opened from `saved-status`.
+
+## Claude usage
+
+Claude Code accounts, each a shell alias with its own `CLAUDE_CONFIG_DIR`,
+listed per machine in `usage.json` (below).
+
+`saved-status` fetches every account's usage every 5 minutes, and soon after
+the popup opens (`shared("usage.poll")`), from Anthropic's usage endpoint
+(`api.anthropic.com/api/oauth/usage`) with the account's saved login from the
+Keychain (the token goes to curl on stdin). It shares the result as
+`shared("usage.accounts")`: per alias, email and plan (from the account's
+`.claude.json`), `five`, `week` and `fable` (`{ pct, resets }`), `expired`,
+`error` and `at` (when the numbers were fetched). An expired login is not
+renewed by Herdr: its last numbers stay.
+
+The status bar's **Usage** button (right of CPU · Mem, with a divider): the
+Anthropic logo, then 5h % | time to reset | Wk % | time to reset, the
+labels grey, the percentages coloured as the popup's bars, the times dim. The 5h part hides while
+the week is at 100%. It shows the first account, or, while the shown tab runs Claude
+Code, the account that Claude Code runs under (its `CLAUDE_CONFIG_DIR`),
+with its alias before the numbers; shared as `shared("usage.shown")`.
+
+The accounts are per machine, in `usage.json` (not in git):
+
+```json
+{ "accounts": [
+  { "alias": "claude", "dir": null, "keychain": "Claude Code-credentials" },
+  { "alias": "claude-two", "dir": ".claude-two", "keychain": "Claude Code-credentials-1a2b3c4d" }
+] }
+```
+
+- `alias`: the shell alias that starts Claude Code with that account; the
+  first account is the one shown when no tab runs Claude Code.
+- `dir`: its `CLAUDE_CONFIG_DIR`, relative to home; `null` for the default `~/.claude`.
+- `keychain`: macOS only, the login's Keychain entry
+  (`security dump-keychain | grep "Claude Code-credentials"`). Elsewhere the
+  login is read from `<dir>/.credentials.json`.
+
+Without `usage.json` (or with no accounts in it) the button reads "Usage needs
+setup" and the popup shows a prompt to give an agent, with Copy.
+
+The popup has one card per account: alias, plan, "● in use here" on the
+shown account, email with the time left on its login in brackets (27d from 10 days, then 7d 23h, then 16h 15min), and bars for 5 hours (time to reset), Week and Fable
+week (reset day, time and countdown). Bars are green under 33%, amber under
+67%, red above. An expired login shows "Login expired · numbers from HH:MM"
+and **Renew**, which opens a new tab running `claude auth login` for that
+account (Claude Code opens the browser; the tab closes when it ends). Esc closes.
+
+- **Mod:** `mods/usage/` (popup, 540 wide, as tall as its accounts), opened from `saved-status`.
+
+## Markdown viewer
+
+`mods/markdown/` shows a Markdown file in a pane (props `{ file }`). Its bar:
+file name, Unsaved · ⌘S (Ctrl+S on Linux) while the text differs from the file, Read / Edit,
+and a full screen button (`pane.zoom`; the icon flips while zoomed; hidden
+when the viewer is its tab's only pane). Read
+renders the Markdown; Edit is a Markdown editor (soft wrap). Edits carry
+between the modes until saved. Cmd-S (Ctrl-S on Linux) saves; saving refuses when the file
+changed on disk since it was read, and says so in the bar.
+
+## Files panel
+
+`mods/saved-files/`, a clone of `files`, is the `files` block in
+`panel-body` of `layouts/saved-spaces.json`. Right-click a Markdown file
+(`.md`, `.markdown`) on this computer: Open in viewer pane (the markdown
+viewer split to the right of the focused pane) and Open in viewer tab (the
+viewer as a new tab in the current space, named after the file). The menu is
+`link-menu` with props `{ path, viewer: true }`, which shows only its viewer
+items.
+
+## Link menu
+
+Cmd-click a file or folder path in a terminal to open a menu. A folder:
+Copy path, Open in Finder (Open in Files on Linux), Open in terminal (a new tab in the current
+space, in that folder). A file: Copy path, Open (the
+system default app), Open in vim (a new tab in the current space running vim on
+it, in its folder; the tab closes when vim quits), Open in Finder (the
+file selected in its folder; on Linux, Open in Files opens its folder). A Markdown file (`.md`, `.markdown`) also has Open in
+viewer pane (the markdown viewer split to the right of the terminal
+clicked in) and Open in viewer tab (the viewer as a new tab in the current
+space, named after the file).
+
+- **Mod:** `mods/link-menu/`. `mod.json` claims every file link;
+  `link.js` opens the popup in `main.js`. Remote paths pass to Herdr's
+  default opener.
+- **Layout:** listed in `link_handlers` in `layouts/saved-spaces.json`.
+
+## Git graph
+
+`mods/git-graph/`, from github.com/rabeeh-ta/herdr-git-graph (copied as
+published). A commit graph of the focused terminal's repository, or a list of
+the repositories in the focused folder. It runs `git`, `find` and `env` in
+those folders, and at most once a day asks GitHub's public API for the mod's
+latest release (`CHECK` in `update.js` turns that off). The tab bar's
+**Graph** button, right of Changes, opens it in the side panel: it is the
+`graph` block in `panel-body` of `layouts/saved-spaces.json`, and
+`saved-tabs` shows its button only while a terminal in the shown space is
+in a git repository (hiding the panel if Graph was open). Open it as a pane:
+`pane.split {direction: "right", mod: "git-graph", props: {folder}}`.
+
+## Features
+
+A page of every feature in this file, with screenshots of each in several
+states. The status bar's **Features** icon (layers, right of the commands
+hint) toggles it: it shows the `features` block in `work-body` of
+`layouts/saved-spaces.json` (hidden by default) in place of `main`, the
+terminals. The × in its corner puts the terminals back. A list of features on
+the left; the picked one on the right: what it does, how to open it, its keys,
+and its screenshots with captions, each at its own size up to 520 px high.
+
+- **Mod:** `mods/features/`. `features.js` holds each feature's text;
+  `shots.js` and `shots.json` list the screenshots in `shots/`.
+- **Screenshots:** `python3 mods/features/shots.py` (with the Herdr window
+  open; `--only <feature id>` retakes one feature's; it needs `ffmpeg` or
+  Pillow, and runs on Linux and macOS). For each shot it splits a pane with
+  `mods/stage/`, which opens a mod as a centred dialog with the props given,
+  saves the window (`herdr-app shot`), crops the dialog out and closes the
+  dialog and the pane. It measures the display scale first from an empty
+  dialog of known width. Status bar shots crop a sample status bar.
+- **Mock data only:** every shot shows one made-up world defined at the top
+  of `shots.py` (spaces such as `acme-web` and `weather-api` under
+  `/home/you`, groups Work and Side projects, made-up processes, accounts
+  and machine details), never the person's own. A mod given `props().demo`
+  draws that instead of live data, polls nothing and writes no shared state:
+  - `saved-spaces`: `{ spaces, panes, saved, groups, colors, git: { folder:
+    { name, branch, ahead, behind, trees } }, tabsOpen, treesOpen,
+    selection, hover, openOnly }`, the whole sidebar.
+  - `resources`: `{ spaces, panes, saved, groups, colors, use: { terminals,
+    herdr }, mac }`.
+  - `ports`: `{ procs: [{ pid, path, addrs, space, tab, color }], favorites,
+    search, range, udp, onlyFavorites, addresses, sort, desc, open, ending }`.
+  - `saved-status`: `{ phones, load, ports, branch, agents, needs, awake,
+    usage }`; `usage`: `{ accounts, shown }`; `connect`: `{ phones, machine,
+    wifi, tailscale, user, port }`; `awake`: `{ mode, active }`;
+    `saved-spaces-menu`: `{ homeSaved }`; `link-menu`: `{ folder }` (whether
+    the path is a folder, without looking).
+- **Graph shots:** the script builds a throwaway repo with made-up commits,
+  authors and branches at `/tmp/herdr-shots-repo/acme-web` (rebuilt each
+  run). The commit graph shot opens `git-graph` on it; the Graph button shot
+  opens a space there for a moment, crops the tab bar's right end, closes
+  that space and shows the one that was shown. `sample.md` is the file the
+  Markdown viewer shot opens.
+
+## Sync
+
+`~/.config/herdr-app` is a git repo, shared between computers. `.gitignore` is an allowlist: `AGENTS.local.md`, `settings.json`, `keys.macos.json`, `keys.linux.json`, `themes/`, `layouts/saved-spaces.json`, and our mods by name. Herdr's shipped mods, `shared.json`, `usage.json`, `keys.json` and runtime files stay per computer. A new mod or layout we make gets its own `!` line in `.gitignore`. PDF previews need `pdftoppm` (`brew install poppler`).
