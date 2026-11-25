@@ -64,7 +64,7 @@ const SIDE_MIN = 48;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 // A saved space with nothing open: its own folder, looked at so it can list its worktrees.
-const savedWhere = (e) => JSON.stringify([null, e.folder]);
+const savedWhere = (e) => JSON.stringify([e.machine ?? null, e.folder]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // `git worktree list --porcelain`: the repo's worktrees (less missing ones), as { path, branch }.
 function worktrees(out) {
@@ -385,7 +385,7 @@ export default class Spaces extends View {
     const next = list.map((e) => {
       if (ids.has(e.space)) return e;
       if (!e.opening) return e.space ? { ...e, space: null } : e;
-      const s = sp.find((s) => fresh.has(s.id) && !s.machine && !claimed.has(s.id) && (s.folder || home()) === (e.openAt ?? e.folder) && s.name === e.name);
+      const s = sp.find((s) => fresh.has(s.id) && (s.machine ?? null) === (e.machine ?? null) && !claimed.has(s.id) && (s.folder || (s.machine ? "" : home())) === (e.openAt ?? e.folder) && s.name === e.name);
       if (s) { claimed.add(s.id); return { ...e, space: s.id, opening: null, openAt: null }; }
       return Date.now() - e.opening > OPENING ? { ...e, space: null, opening: null, openAt: null } : e;
     });
@@ -395,11 +395,11 @@ export default class Spaces extends View {
     if (sel.some((k) => !keys.has(k))) setShared(SELECTION, sel.filter((k) => keys.has(k)));
   }
 
-  // Opens a saved space with its first terminal in its folder, or in `at` (one of its worktrees).
+  // Opens a saved space on its machine with its first terminal in its folder, or in `at` (one of its worktrees).
   open(e, at = null) {
     if (e.opening && Date.now() - e.opening < OPENING) return;
     setShared(KEY, saved().map((x) => (x.id === e.id ? { ...x, opening: Date.now(), openAt: at } : x)));
-    run("space.new", { folder: at ?? e.folder, name: e.name, machine: "" });
+    run("space.new", { folder: at ?? e.folder, name: e.name, machine: e.machine ?? "" });
   }
 
   savedRow(e, n, t, ps, collapsed) {
@@ -430,7 +430,7 @@ export default class Spaces extends View {
       })
       .on_mouse_move((_ev, cx) => {
         const source = saved().find((x) => x.id === this.pressedSaved);
-        const over = source && (source.group ?? null) === (e.group ?? null) ? e.id : null;
+        const over = source && (source.group ?? null) === (e.group ?? null) && (source.machine ?? null) === (e.machine ?? null) ? e.id : null;
         if (this.pressedSaved !== null && this.overSaved !== over) {
           this.overSaved = over;
           cx.notify();
@@ -522,7 +522,7 @@ export default class Spaces extends View {
           run("tab.select", { id: tab.id });
         })
         .on_mouse_down("right", () => openOverlay({ mod: "saved-spaces-menu", kind: "popup", width: 200, height: 150,
-          props: { kind: "tab", path: lead?.cwd || s.folder || home(), branch: lead?.branch ?? null } }))
+          props: { kind: "tab", path: lead?.cwd || s.folder || home(), on: s.machine ?? null, branch: lead?.branch ?? null } }))
         .when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).flex_none().text_color(t.muted) : image(program.icon).size(14).flex_none()))
         .child(div().flex_1().min_w(0).truncate().child(tabLabel(tab, ps)))
         .when(Boolean(branch), (el) => el.child(this.branchTag(tab.id, branch, status, inCard, t)))
@@ -584,7 +584,7 @@ export default class Spaces extends View {
         .when(lit, (el) => el.bg(t.hover))
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("right", () => openOverlay({ mod: "saved-spaces-menu", kind: "popup", width: 200, height: 120,
-          props: { kind: "tree", repo: e.folder, path: tree.path, branch: tree.branch, tabs: there.map((tab) => tab.id) } }))
+          props: { kind: "tree", repo: e.folder, on: e.machine ?? null, path: tree.path, branch: tree.branch, tabs: there.map((tab) => tab.id) } }))
         .on_click(() => {
           if (!s) return this.open(e, tree.path);
           run("space.select", { id: s.id });
@@ -718,8 +718,9 @@ export default class Spaces extends View {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
-  // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed) {
+  // The list: per machine, its saved spaces (`savedFor(machine)`: { rows, active }), then "Not saved" and
+  // the rest. Under a header per machine once one isn't this computer; without one, the list as it always was.
+  grouped(t, collapsed, savedFor, openOnly) {
     const linked = new Set(this.src.saved().map((e) => e.space).filter(Boolean));
     const rows = this.ordered().filter((r) => !linked.has(r.w.id));
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
@@ -727,7 +728,11 @@ export default class Spaces extends View {
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.src.saved().map(e => e.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const divider = (m, unsaved) => openOnly || !unsaved ? [] : !collapsed
+      ? [h_flex().id(`not-saved-${m ?? "local"}`).h(26).flex_none().px(8).pt(6).gap(8).items_center().text_size(11).text_color(t.dim)
+        .child(div().flex_none().child("Not saved")).child(div().flex_1().h(1).bg(t.border))]
+      : [railCell(div().id(`not-saved-${m ?? "local"}`).w(18).h(1).my(6).bg(t.border))];
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
@@ -735,10 +740,11 @@ export default class Spaces extends View {
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
+      const mine = savedFor(null), line = mine.rows.length ? divider(null, rows.length) : [];
       // A space just opened for a saved entry counts as new for a moment; "Not saved" mustn't flash for it.
-      if (!rows.length) return [];
-      this.activeAt = rows.findIndex(r => r.w.active);
-      return rows.map(draw);
+      const at = rows.findIndex(r => r.w.active);
+      this.activeAt = mine.active >= 0 ? mine.active : at >= 0 ? mine.rows.length + line.length + at : -1;
+      return [...mine.rows, ...line, ...rows.map(draw)];
     }
     const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
@@ -775,7 +781,8 @@ export default class Spaces extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
+            .tooltip(`Add a folder on ${m ?? "this computer"}`)
+            .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "saved-folders", kind: "dialog", width: 520, height: 480, props: { machine: m } }); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
@@ -795,8 +802,10 @@ export default class Spaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
-      const first = folded ? -1 : mine.findIndex(r => r.w.active);
+      const kept = savedFor(m), line = kept.rows.length ? divider(m, mine.length) : [];
+      const body = kept.rows.length || mine.length ? [...kept.rows, ...line, ...mine.map(draw)] : [loading(m) ? loadingRow(m) : cell(empty)];
+      const items = [cell(head), ...guidance, ...(folded ? [] : body)];
+      const first = folded ? -1 : kept.active >= 0 ? kept.active : mine.some(r => r.w.active) ? kept.rows.length + line.length + mine.findIndex(r => r.w.active) : -1;
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;
       return items;
@@ -936,31 +945,32 @@ export default class Spaces extends View {
     const gs = this.src.groups();
     const known = new Set(gs.map((g) => g.id));
     const inGroup = (e) => known.has(e.group);
-    const loose = entries.filter((e) => !inGroup(e));
     const isActive = (e) => sp.some((p) => p.id === e.space && p.active);
     // Open only (shared("saved.openOnly")): the saved spaces with something open, in sidebar order, then the
     // unsaved ones, in one list without group cards or the "Not saved" divider.
     const openOnly = Boolean(this.demo ? this.demo.openOnly : shared(OPEN_ONLY));
     const isOpen = (e) => sp.some((p) => p.id === e.space && (p.tabs ?? []).length);
-    const flat = openOnly ? [...loose, ...gs.flatMap((g) => entries.filter((e) => e.group === g.id))].filter(isOpen) : loose;
-    const savedRows = flat.map((e) => this.savedRow(e, entries.indexOf(e), t, ps, collapsed));
-    let savedActive = flat.findIndex(isActive);
-    for (const g of openOnly ? [] : gs) {
-      const members = entries.filter((e) => e.group === g.id);
-      const card = this.groupCard(g, members, t, ps, collapsed, entries);
-      if (savedActive < 0 && members.some(isActive)) {
-        savedActive = savedRows.length + (collapsed ? (g.folded ? 0 : 1 + members.findIndex(isActive)) : 0);
+    // One machine's saved spaces: loose ones, then its group cards (a group shows the members on that machine;
+    // an empty group shows on this computer).
+    const savedFor = (m) => {
+      const here = entries.filter((e) => (e.machine ?? null) === m);
+      const loose = here.filter((e) => !inGroup(e));
+      const flat = openOnly ? [...loose, ...gs.flatMap((g) => here.filter((e) => e.group === g.id))].filter(isOpen) : loose;
+      const rows = flat.map((e) => this.savedRow(e, entries.indexOf(e), t, ps, collapsed));
+      let active = flat.findIndex(isActive);
+      for (const g of openOnly ? [] : gs) {
+        const members = here.filter((e) => e.group === g.id);
+        if (!members.length && (m !== null || entries.some((e) => e.group === g.id))) continue;
+        const card = this.groupCard(g, members, t, ps, collapsed, entries);
+        if (active < 0 && members.some(isActive)) {
+          active = rows.length + (collapsed ? (g.folded ? 0 : 1 + members.findIndex(isActive)) : 0);
+        }
+        rows.push(...card);
       }
-      savedRows.push(...card);
-    }
-    const unsaved = this.grouped(t, collapsed);
-    const divider = openOnly ? [] : unsaved.length && !collapsed
-      ? [h_flex().id("not-saved").h(26).flex_none().px(8).pt(6).gap(8).items_center().text_size(11).text_color(t.dim)
-        .child(div().flex_none().child("Not saved")).child(div().flex_1().h(1).bg(t.border))]
-      : unsaved.length ? [railCell(div().id("not-saved").w(18).h(1).my(6).bg(t.border))] : [];
-    const list = [...savedRows, ...divider, ...unsaved];
-    if (savedActive >= 0) this.activeAt = savedActive;
-    else if (this.activeAt >= 0) this.activeAt += savedRows.length + divider.length;
+      return { rows, active };
+    };
+    this.activeAt = -1;
+    const list = this.grouped(t, collapsed, savedFor, openOnly);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -977,7 +987,7 @@ export default class Spaces extends View {
             .tooltip(openOnly ? "Show all spaces" : "Show open spaces only")
             .on_click(() => setShared(OPEN_ONLY, !openOnly)).child(svg("mods/saved-spaces/filter.svg").size(14))))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => openOverlay({ mod: "saved-spaces-menu", kind: "popup", width: 200, height: saved().some((e) => e.folder === home()) ? 58 : 100, props: { kind: "add" } })).child(svg("mods/workspace-chrome/plus.svg").size(14))))
+          .on_click(() => openOverlay({ mod: "saved-spaces-menu", kind: "popup", width: 200, height: saved().some((e) => !e.machine && e.folder === home()) ? 58 : 100, props: { kind: "add" } })).child(svg("mods/workspace-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })

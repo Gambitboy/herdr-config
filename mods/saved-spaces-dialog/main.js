@@ -71,14 +71,14 @@ export default class SavedSpacesDialog extends View {
     const force = Boolean(this.error);
     cx.spawn(async (cx) => {
       if (this.stage === "tree") {
-        const r = await exec("git", ["-C", p.repo, "worktree", "remove", ...(force ? ["--force"] : []), p.path]);
+        const r = await exec("git", ["-C", p.repo, "worktree", "remove", ...(force ? ["--force"] : []), p.path], { on: p.on ?? null });
         if (r.code !== 0) { this.error = r.stderr.trim() || "git worktree remove failed."; cx.notify(); return; }
         for (const id of p.tabs) run("tab.close", { id, confirmed: true });
         this.error = null;
         this.stage = "branch";
       }
       if (this.dropBranch && p.branch && p.branch !== "(detached)") {
-        const r = await exec("git", ["-C", p.repo, "branch", this.error ? "-D" : "-d", p.branch]);
+        const r = await exec("git", ["-C", p.repo, "branch", this.error ? "-D" : "-d", p.branch], { on: p.on ?? null });
         if (r.code !== 0) { this.error = r.stderr.trim() || "git branch failed."; cx.notify(); return; }
       }
       closeOverlay(p.overlay);

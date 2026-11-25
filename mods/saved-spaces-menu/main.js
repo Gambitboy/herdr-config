@@ -4,7 +4,7 @@
 // { kind: "tab", path, branch } | { kind: "tree", repo, path, branch, tabs }.
 // props.demo: a sample { homeSaved } for the Features page's screenshots (the + menu as if Home were saved or not).
 // ↑/↓ move, Enter runs, Esc closes.
-// Saved spaces live in shared("saved.spaces"): [{ id, name, folder, space, opening, group }];
+// Saved spaces live in shared("saved.spaces"): [{ id, name, folder, machine, space, opening, group }] (machine: null on this computer);
 // groups in shared("saved.groups"): [{ id, name, color, folded }];
 // the multi-selection in shared("saved.selection"): ["e:<entry id>" | "s:<space id>"].
 
@@ -31,19 +31,19 @@ const live = (id) => Boolean(id) && spaces().some((s) => s.id === id);
 
 function place(s) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || home();
+  return panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || (s.machine ? "" : home());
 }
 
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 
-// Only one saved space may be at home (~).
-const savedHome = () => saved().find((e) => e.folder === home());
+// Only one saved space on this computer may be at home (~).
+const savedHome = () => saved().find((e) => !e.machine && e.folder === home());
 
 // Show a saved space: switch to it when open, else open a terminal in it.
 function show(e) {
   if (live(e.space)) return run("space.select", { id: e.space });
   setShared(KEY, saved().map((x) => (x.id === e.id ? { ...x, opening: Date.now() } : x)));
-  run("space.new", { folder: e.folder, name: e.name, machine: "" });
+  run("space.new", { folder: e.folder, name: e.name, machine: e.machine ?? "" });
 }
 
 function add(folder, group = null) {
@@ -58,7 +58,7 @@ function add(folder, group = null) {
 function saveable(list) {
   let home_ = Boolean(savedHome());
   return list.filter((s) => {
-    if (place(s) !== home()) return true;
+    if (s.machine || place(s) !== home()) return true;
     if (home_) return false;
     home_ = true;
     return true;
@@ -66,8 +66,8 @@ function saveable(list) {
 }
 
 function save(list) {
-  list = saveable(list);
-  setShared(KEY, [...saved(), ...list.map((s) => ({ id: newId(), name: s.name, folder: place(s), space: s.id, opening: null }))]);
+  list = saveable(list).filter((s) => place(s));
+  setShared(KEY, [...saved(), ...list.map((s) => ({ id: newId(), name: s.name, folder: place(s), machine: s.machine ?? null, space: s.id, opening: null }))]);
   for (const s of list) run("space.rename", { id: s.id, name: s.name });
 }
 
@@ -117,7 +117,7 @@ function items(p) {
       const grouped = groups().some((g) => g.id === e.group);
       return [
         ["Copy path", "files", (cx) => cx.write_to_clipboard(e.folder)],
-        openInFiles(e.folder),
+        ...(e.machine ? [] : [openInFiles(e.folder)]),
         ["Rename", "square-pen", () => dialog({ kind: "rename", entry: e })],
         [grouped ? "Move to group…" : "Add to group…", "layers", () => popup({ kind: "groups", entries: [e.id] })],
         ...(grouped ? [["Remove from group", "minus", () => setGroup([e.id], null)]] : []),
@@ -160,7 +160,7 @@ function items(p) {
       return [
         ["Copy path", "files", (cx) => cx.write_to_clipboard(p.path)],
         ...(p.branch ? [["Copy branch", "branch", (cx) => cx.write_to_clipboard(p.branch)]] : []),
-        openInFiles(p.path),
+        ...(p.on ? [] : [openInFiles(p.path)]),
       ];
     case "tree":
       return [
@@ -176,7 +176,7 @@ function items(p) {
       return [
         ...(saveable([s]).length ? [["Save", "pin", () => save([s])]] : []),
         ["Copy path", "files", (cx) => cx.write_to_clipboard(folder)],
-        openInFiles(folder),
+        ...(s.machine ? [] : [openInFiles(folder)]),
         ["Rename", "square-pen", () => openOverlay({ mod: "prompt", kind: "dialog", width: 420, height: 210, props: { title: "Rename space", value: s.name, command: { name: "space.rename", args: { id: s.id } } } })],
         ["Close…", "x", () => dialog({ kind: "close", space: s.id, name: s.name }, 170)],
       ];

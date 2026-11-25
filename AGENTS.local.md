@@ -36,8 +36,11 @@ when nothing is open in them.
     with a Hotkeys button left of the commands hint, the Connect, CPU · Mem and Usage buttons, the Keep awake and Ports buttons, and the Features icon right of the commands hint.
   - `mods/saved-spaces-dialog/`: the Delete, Close, Rename, New group,
     Rename group, Delete group and Delete worktree dialogs.
+  - `mods/saved-folders/`: the folder browser a machine header's **+**
+    opens (props `{ machine }`).
 - **Data:** `shared("saved.spaces")`, stored in `shared.json`:
-  `[{ id, name, folder, space, opening, openAt, group }]`. `space` is the id of the live
+  `[{ id, name, folder, machine, space, opening, openAt, group }]`. `machine`
+  is the machine the space opens on, null or absent for this computer. `space` is the id of the live
   Herdr space opened for the entry, or null. `opening` is set while a new
   space is starting and cleared once the sidebar links it (10 s limit).
   The sidebar links an entry only to a space that appeared after `opening`
@@ -63,7 +66,19 @@ when nothing is open in them.
   without group cards or the **Not saved** divider.
 - Ungrouped saved spaces are listed first, then groups as cards, then
   **Not saved**. Drag reorders spaces within their own group (or among the
-  ungrouped ones); spaces never drag between groups.
+  ungrouped ones) on the same machine; spaces never drag between groups or machines.
+- Once another machine is known, the list has a section per machine, this
+  computer first: a header (name, **+**, a dot green while connected, a
+  chevron that folds the section), that machine's saved spaces and groups
+  (a group shows its members on that machine; an empty group shows under
+  this computer), then **Not saved** and its other spaces. A machine with
+  no spaces shows **New space there**.
+- A machine header's **+** opens the folder browser: that machine's
+  folders from its home, a path box (Enter goes to the typed folder, `~`
+  works), `..` to go up, and **Add <folder>**, which saves the folder on
+  that machine and opens a space there (an already saved one opens
+  instead). **Save** in an open space's right-click menu saves it on its
+  machine. Open in Finder is left out for spaces on other machines.
 - A group card has a title bar with a coloured dot, its name and a count.
   Click the title to fold or unfold it. Drag the title to reorder groups.
   Right-click it: Add Folder(s) (adds the new spaces straight into the
@@ -299,12 +314,34 @@ changed on disk since it was read, and says so in the bar.
 ## Files panel
 
 `mods/saved-files/`, a clone of `files`, is the `files` block in
-`panel-body` of `layouts/saved-spaces.json`. Right-click a Markdown file
-(`.md`, `.markdown`) on this computer: Open in viewer pane (the markdown
-viewer split to the right of the focused pane) and Open in viewer tab (the
-viewer as a new tab in the current space, named after the file). The menu is
-`link-menu` with props `{ path, viewer: true }`, which shows only its viewer
-items.
+`panel-body` of `layouts/saved-spaces.json`. It follows the focused pane's
+folder.
+
+- **Tree:** folders first, each row with its Material Icon Theme icon
+  (`icons/`, `icons.js`, built by `icons.py` from the `material-icon-theme`
+  npm package, MIT), and for a changed file `+added −removed` lines against
+  HEAD and its letter (A new, M changed, D deleted, U conflict). A file shows
+  when it was last edited: `now`, `5m`, `3h`, then the date (`18oct`), with
+  the year when it isn't this year (`6jun25`).
+- **Search:** the box under the title matches every file in the folder
+  (Git's list without ignored files, else `find` 12 levels deep), all
+  words in the path, names first, 200 shown. Enter opens the first.
+- **Viewer:** click a file to open it in the panel; ← goes back to the tree.
+  Code is syntax highlighted (read only). A changed file has Code, Inline
+  and Split: its changes against HEAD over the whole file, one column or
+  old and new side by side. Images (PNG, JPEG, GIF, WebP, BMP, SVG, ICO;
+  HEIC, TIFF and AVIF converted with `sips`) and PDFs (the first 50 pages
+  through `pdftoppm`) fit the panel's width, from copies in `.cache/`. The
+  open file reloads when its changes do. Pictures show for files on this
+  computer only.
+- **Full screen:** the icon at the top right hides `main` and gives `panel`
+  the whole width (its max is 6000); again restores its width. Closing the
+  panel or opening the Features page ends it.
+- **Right-click** a file on this computer: Open in vim (a new tab), and for
+  Markdown Open in viewer pane and Open in viewer tab. The menu is
+  `link-menu` with props `{ path, files: true }`.
+- `props().demo { root, file?, mode?, query?, width? }` shows a folder
+  without following focus, for screenshots.
 
 ## Link menu
 
