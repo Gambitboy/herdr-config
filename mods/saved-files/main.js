@@ -1,9 +1,11 @@
 // The Files panel: a lazy tree of the focused pane's folder with Material icons, Git changes
 // (+added −removed) and when each file was last edited, a search over every file, and a viewer
-// for code, changes (inline or split), images and PDFs. The panel can fill the work area.
+// for code and Markdown (read or edit), changes (inline or split), images and PDFs. The panel can
+// fill the work area. Edits save with Cmd-S (Ctrl-S on Linux); saving refuses when the file
+// changed on disk since it was read. Unsaved edits keep the file open until saved or discarded.
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, Input, InputState, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, props, exec, readTextFile, watchFolder, theme, settings, window, openOverlay, run, layout } from "herdr";
+import { v_flex, h_flex, Editor, EditorState, Input, InputState, Scrollbar, TextView, v_virtual_list } from "gpui-base";
+import { spaces, panes, focused, props, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, openOverlay, run, layout } from "herdr";
 import { ICONS } from "./icons.js";
 import { PER_FOLDER, git, directory, lineCounts, allFiles, isMedia, prepareMedia } from "./fs.js";
 import { inlineRows, addedRows, splitRows } from "./diff.js";
@@ -94,13 +96,16 @@ const shown = (id) => { const n = findNode(layout(), id); return Boolean(n) && !
 const isFull = () => !shown("main") && !shown("features");
 
 const rowHeight = (size) => Math.ceil(size * 1.8), charWidth = (size) => size * 0.64;
-const MODES = [["code", "Code"], ["inline", "Inline"], ["split", "Split"]];
+const MODES = [["read", "Read"], ["edit", "Edit"], ["inline", "Inline"], ["split", "Split"]];
+const isMarkdown = (path) => /\.(md|markdown)$/i.test(path ?? "");
+const linux = () => window()?.platform === "linux";
 
 export default class Files extends View {
   // props.demo { root, file?, mode?, query? }: a sample copy showing that folder (for the Features page's shots).
   init(_props, cx) {
     this.demo = props()?.demo;
     this.saved = new Map();
+    this.handle = cx.focus_handle();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {}; this.counts = {};
     this.query = ""; this.allFiles = null;
     this.search = InputState.new({ placeholder: "Search files" });
@@ -168,9 +173,10 @@ export default class Files extends View {
   refresh(cx) {
     const { cwd, on } = this.location(), next = this.key();
     const visiting = next !== this.context?.key;
+    if (visiting && this.dirty()) return;
     if (visiting) {
       if (this.context) {
-        this.saved.set(this.context.key, { folders: this.folders, file: this.file, mode: this.mode });
+        this.saved.set(this.context.key, { folders: this.folders, file: this.file, mode: this.mode === "edit" ? "read" : this.mode });
         this.context.watch?.pending?.cancel();
       }
       const saved = this.saved.get(next);
@@ -237,7 +243,7 @@ export default class Files extends View {
         // The open file follows its changes on disk.
         const was = this.file && JSON.stringify(this.counts[`${this.root}/${this.file}`]);
         this.marks = marks; this.counts = counts; this.error = null;
-        if (this.file && was !== JSON.stringify(counts[`${this.root}/${this.file}`])) this.show(this.file, cx, this.mode);
+        if (this.file && !this.dirty() && was !== JSON.stringify(counts[`${this.root}/${this.file}`])) this.show(this.file, cx, this.mode);
         if (this.demo?.file && !this.file) this.show(this.demo.file, cx, this.demo.mode);
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
@@ -293,11 +299,12 @@ export default class Files extends View {
     return Boolean(path && this.marks[`${this.root}/${path}`]);
   }
 
-  // Opens a file in the viewer: code, its changes (inline or split), or a picture.
+  // Opens a file in the viewer: code or Markdown (read or edit), its changes (inline or split), or a picture.
   show(path, cx, mode) {
-    this.code?.release(); this.code = null; this.text = null; this.rows = null; this.split = null; this.media = null;
-    this.file = path; this.fileError = null;
-    this.mode = mode && (mode === "code" || this.changed(path)) ? mode : "code";
+    this.code?.release(); this.code = null; this.editor?.release(); this.editor = null;
+    this.text = null; this.disk = null; this.rows = null; this.split = null; this.media = null;
+    this.file = path; this.fileError = null; this.saveError = null; this.confirm = false;
+    this.mode = mode === "edit" || ((mode === "inline" || mode === "split") && this.changed(path)) ? mode : "read";
     if (!path || !cx) return;
     const context = this.context, root = this.root, on = this.on, full = `${root}/${path}`;
     cx.spawn(async cx => {
@@ -312,18 +319,69 @@ export default class Files extends View {
         if (this.file !== path || !this.current(context)) return;
         if (text === null) { this.fileError = "This file is no longer available"; return; }
         if (text.includes("\0")) { this.fileError = "Binary file · no text preview"; return; }
+        this.disk = text;
         this.text = text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) + "\n… (file truncated)" : text;
-        if (this.mode === "code") this.makeEditor(path);
+        if (this.mode === "edit" && !this.canEdit()) this.mode = "read";
+        if (this.mode === "edit") this.makeEditable(path);
+        else if (this.mode === "read") { if (!isMarkdown(path)) this.makeEditor(path); }
         else await this.loadDiff(path, context);
       } catch (e) { if (this.file === path && this.current(context)) this.fileError = `Cannot show this file: ${e.message ?? e}`; }
       finally { cx.notify(); }
     });
   }
 
+  // The read-only view: the unsaved edits while there are any, else the file as read.
   makeEditor(path) {
     const t = theme(), ext = path.includes(".") ? path.split(".").pop().toLowerCase() : "txt";
-    this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true, value: this.text,
+    this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true, value: this.dirty() ? this.editor.value() : this.text,
       syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+  }
+
+  // The editor holds the whole file, also past what the read view shows.
+  makeEditable(path) {
+    const t = theme(), ext = path.includes(".") ? path.split(".").pop().toLowerCase() : "txt", md = isMarkdown(path);
+    this.editor = EditorState.new({ language: md ? "markdown" : LANG[ext] ?? ext, value: this.disk ?? "", font_family: settings().font_family, soft_wrap: md,
+      syntax: md
+        ? { heading: t.ansi4, strong: t.foreground, emphasis: t.foreground, code: t.ansi2, quote: t.muted, list: t.ansi5, link: t.ansi6 }
+        : { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+    this.editor.on("change", (_e, cx) => cx.notify());
+    this.editor.focus();
+  }
+
+  // Files on this computer only: Herdr writes files here only.
+  canEdit() {
+    return !this.demo && !this.on && !this.media && !this.fileError && typeof this.disk === "string";
+  }
+
+  dirty() {
+    return Boolean(this.editor) && this.editor.value() !== this.disk;
+  }
+
+  save(cx) {
+    if (!this.dirty()) return;
+    const value = this.editor.value(), path = this.file, full = `${this.root}/${path}`;
+    cx.spawn(async cx => {
+      try {
+        await writeTextFile(full, value, this.disk);
+        if (this.file !== path) return;
+        this.disk = value;
+        this.text = value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) + "\n… (file truncated)" : value;
+        this.code?.release(); this.code = null; this.rows = null; this.split = null;
+        this.saveError = null;
+        if (this.mode === "read" && !isMarkdown(path)) this.makeEditor(path);
+        else if (this.mode === "inline" || this.mode === "split") await this.loadDiff(path, this.context);
+      } catch {
+        if (this.file === path) this.saveError = "Changed on disk since it was opened. Not saved.";
+      }
+      cx.notify();
+    });
+  }
+
+  // ← back: with unsaved edits, asks first.
+  leave(cx) {
+    if (this.dirty()) this.confirm = true;
+    else this.show(null);
+    cx.notify();
   }
 
   async loadDiff(path, context) {
@@ -345,7 +403,13 @@ export default class Files extends View {
     const path = this.file;
     this.mode = mode;
     if (this.text === null) return cx.notify();
-    if (mode === "code") { if (!this.code) this.makeEditor(path); cx.notify(); return; }
+    if (mode === "edit") { if (!this.editor) this.makeEditable(path); else this.editor.focus(); cx.notify(); return; }
+    if (mode === "read") {
+      this.handle.focus();
+      this.code?.release(); this.code = null;
+      if (!isMarkdown(path)) this.makeEditor(path);
+      cx.notify(); return;
+    }
     if (this.rows) return cx.notify();
     const context = this.context;
     cx.spawn(async cx => {
@@ -376,9 +440,9 @@ export default class Files extends View {
     cx.notify();
   }
 
-  openMenu(path) {
-    const md = /\.(md|markdown)$/i.test(path);
-    openOverlay({ mod: "link-menu", kind: "popup", width: 240, height: md ? 148 : 86, props: { path: `${this.root}/${path}`, files: true } });
+  openMenu(path, dir) {
+    const items = dir ? 1 : 2;
+    openOverlay({ mod: "link-menu", kind: "popup", width: 240, height: 55 + items * 31, props: { path: `${this.root}/${path}`, files: true, folder: Boolean(dir) } });
   }
 
   // The changes for a file: added green, removed red, +/− counts.
@@ -395,7 +459,7 @@ export default class Files extends View {
     const abs = `${this.root}/${path}`;
     return h_flex().id(id).h(28).flex_none().pl(8 + depth * 16).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
       .on_click((_e, cx) => dir ? this.toggle(path, cx) : this.show(path, cx))
-      .when(!dir && !this.on, el => el.on_mouse_down("right", () => this.openMenu(path)))
+      .when(!this.on, el => el.on_mouse_down("right", () => this.openMenu(path, dir)))
       .child(dir ? svg(`mods/saved-files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
       .child(icon(label, dir, open))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(div().flex_none().max_w_full().truncate().child(label))
@@ -487,8 +551,16 @@ export default class Files extends View {
   viewer(t) {
     if (this.fileError) return div().p(12).text_color(t.dim).child(this.fileError);
     if (this.media) return this.mediaView(t);
-    if (this.mode !== "code" && this.rows) return this.diffView(t);
-    if (this.mode === "code" && this.code) {
+    if ((this.mode === "inline" || this.mode === "split") && this.rows) return this.diffView(t);
+    if (this.mode === "edit" && this.editor) {
+      const font = settings();
+      return Editor.new(this.editor).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0);
+    }
+    if (this.mode === "read" && this.text !== null && isMarkdown(this.file)) {
+      return div().id("files-md").flex_1().min_h(0).overflow_y_scrollbar().px(20).py(14).text_size(14).text_color(t.foreground)
+        .child(TextView.markdown(`md-${this.root}/${this.file}`, this.dirty() ? this.editor.value() : this.disk).selectable(true));
+    }
+    if (this.mode === "read" && this.code) {
       const font = settings();
       return Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0);
     }
@@ -496,23 +568,32 @@ export default class Files extends View {
   }
 
   render(cx) {
-    if (this.key() !== this.context?.key) this.refresh(cx);
+    if (this.key() !== this.context?.key && !this.dirty()) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = theme(), full = !this.demo && isFull();
     const name = this.file?.split("/").pop();
-    const canDiff = Boolean(this.file) && !this.media && this.changed(this.file) && this.text !== null && !this.fileError;
-    return v_flex().id("files").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    const text = Boolean(this.file) && !this.media && this.text !== null && !this.fileError;
+    const modes = !text ? [] : MODES.filter(([mode]) => mode === "read" || (mode === "edit" ? this.canEdit() : this.changed(this.file)));
+    const dirty = this.dirty();
+    const button = (id, label, color, action) => div().id(id).px(8).py(2).rounded(5).cursor_pointer().bg(t.raised).text_color(color)
+      .hover(s => s.bg(t.hover)).on_click((_e, cx) => action(cx)).child(label);
+    return v_flex().id("files").track_focus(this.handle).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      .on_key_down((e, cx) => {
+        if (!this.file || e.keystroke !== (linux() ? "ctrl-s" : "cmd-s")) return;
+        cx.stop_propagation();
+        this.save(cx);
+      })
       .child(h_flex().h(42).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(this.file), el => el
           .child(div().id("files-back").size(24).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←"))
+            .on_click((_e, cx) => this.leave(cx)).child("←"))
           .child(icon(name, false))
           .child(h_flex().flex_1().min_w(0).gap(6).items_center()
             .child(div().flex_none().max_w(260).truncate().font_semibold().child(name))
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.file.includes("/") ? this.file.slice(0, this.file.lastIndexOf("/")) : "")))
           .children(this.changeTags(`${this.root}/${this.file}`, t))
-          .when(canDiff, el => el.child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.raised).text_size(11.5)
-            .children(MODES.map(([mode, label]) => div().id(`mode-${mode}`).px(8).py(2).rounded(5).cursor_pointer()
+          .when(modes.length > 1, el => el.child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.raised).text_size(11.5)
+            .children(modes.map(([mode, label]) => div().id(`mode-${mode}`).px(8).py(2).rounded(5).cursor_pointer()
               .bg(this.mode === mode ? t.selected : t.raised).text_color(this.mode === mode ? t.foreground : t.muted).hover(s => s.text_color(t.foreground))
               .on_click((_e, cx) => this.setMode(mode, cx)).child(label))))))
         .when(!this.file, el => el
@@ -520,7 +601,15 @@ export default class Files extends View {
           .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(this.root?.split(/[\\/]/).pop() ?? "")))
         .child(div().id("files-full").size(24).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer().text_color(t.dim)
           .tooltip(full ? "Exit full screen" : "Full screen").hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { if (!this.demo) this.toggleFull(cx); }).child(svg(`mods/markdown/${full ? "minimize" : "maximize"}.svg`).size(13))))
+          .on_click((_e, cx) => { if (!this.demo) this.toggleFull(cx); }).child(svg(`mods/saved-files/${full ? "minimize" : "maximize"}.svg`).size(13))))
+      .when(Boolean(this.file) && (dirty || Boolean(this.saveError)), el => el.child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
+        .when(dirty && !this.confirm, el => el.child(h_flex().flex_none().gap(5).items_center().text_color(t.working)
+          .child(div().size(7).rounded(4).bg(t.working)).child(linux() ? "Unsaved · Ctrl+S" : "Unsaved · ⌘S")))
+        .when(Boolean(this.saveError) && !this.confirm, el => el.child(div().flex_1().min_w(0).truncate().text_color(t.blocked).child(this.saveError)))
+        .when(dirty && this.confirm, el => el
+          .child(div().flex_1().min_w(0).truncate().text_color(t.blocked).child("Discard unsaved changes?"))
+          .child(button("files-keep", "Cancel", t.foreground, cx => { this.confirm = false; cx.notify(); }))
+          .child(button("files-discard", "Discard", t.blocked, cx => { this.show(null); cx.notify(); })))))
       .child(this.file ? this.viewer(t) : this.tree(t));
   }
 }

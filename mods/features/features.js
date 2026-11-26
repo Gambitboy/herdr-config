@@ -43,14 +43,8 @@ export const FEATURES = [
     keys: [["Esc", "close"]],
   },
   {
-    id: "markdown", name: "Markdown viewer",
-    about: "Reads and edits a Markdown file in a pane. Cmd-S saves, and refuses when the file changed on disk.",
-    open: "Cmd-click a .md path in a terminal, or right-click a .md file in Files: Open in viewer pane, or Open in viewer tab.",
-    keys: [["⌘S", "save"]],
-  },
-  {
     id: "links", name: "Link menu",
-    about: "A menu for file and folder paths in a terminal: copy, open, open in vim, Finder, a new terminal, or the Markdown viewer.",
+    about: "A menu for file and folder paths in a terminal: copy, open, open in vim, Finder, or a new terminal.",
     open: "Cmd-click a path in a terminal.",
     keys: [],
   },

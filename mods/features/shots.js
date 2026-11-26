@@ -42,10 +42,10 @@ export const SHOTS = {
  ],
  "links": [
   {
-   "file": "links-md.png",
-   "caption": "A Markdown file",
+   "file": "links-file.png",
+   "caption": "A file",
    "w": 260,
-   "h": 260
+   "h": 180
   },
   {
    "file": "links-folder.png",
@@ -238,14 +238,6 @@ export const SHOTS = {
    "caption": "+ menu while Home is saved",
    "w": 200,
    "h": 58
-  }
- ],
- "markdown": [
-  {
-   "file": "markdown-read.png",
-   "caption": "Read",
-   "w": 720,
-   "h": 520
   }
  ]
 };

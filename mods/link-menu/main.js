@@ -1,5 +1,4 @@
-// Menu for a Cmd-clicked file or folder path in a terminal. Opened as a popup with props { path, pane }
-// (`pane`: the terminal clicked in).
+// Menu for a Cmd-clicked file or folder path in a terminal. Opened as a popup with props { path }.
 // ↑/↓ move, Enter runs, Esc closes.
 
 import { View, div, svg } from "gpui-kit";
@@ -9,9 +8,8 @@ import { props, closeOverlay, theme, exec, run, window } from "herdr";
 const parent = (path) => path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/";
 
 // A folder opens in Finder or in a new tab of this space; a file opens in its app, in vim
-// in a new tab (closed when vim quits), or selected in its folder in Finder. A Markdown file
-// also opens in the markdown viewer, split beside the terminal clicked in or as a new tab.
-const items = (path, folder, pane) => [
+// in a new tab (closed when vim quits), or selected in its folder in Finder.
+const items = (path, folder) => [
   ["Copy path", "files", (cx) => cx.write_to_clipboard(path)],
   ...(folder
     ? [
@@ -22,12 +20,6 @@ const items = (path, folder, pane) => [
       ]
     : [
         ["Open", "file-text", () => exec(window()?.platform === "linux" ? "xdg-open" : "open", [path])],
-        ...(/\.(md|markdown)$/i.test(path)
-          ? [
-              ["Open in viewer pane", "panel-right", () => run("pane.split", { direction: "right", ...(pane ? { pane } : {}), mod: "markdown", props: { file: path } })],
-              ["Open in viewer tab", "file-text", () => run("tab.new", { name: path.split("/").pop(), mod: "markdown", props: { file: path } })],
-            ]
-          : []),
         ["Open in vim", "square-pen", () => run("tab.new", { folder: parent(path), argv: ["vim", path] })],
         window()?.platform === "linux"
           ? ["Open in Files", "folder", () => exec("xdg-open", [parent(path)])]
@@ -45,16 +37,18 @@ export default class LinkMenu extends View {
     const demo = props()?.demo;
     if (demo) { this.folder = Boolean(demo.folder); return; }
     const path = props()?.path;
+    if (typeof props()?.folder === "boolean") { this.folder = props().folder; return; }
     if (path) cx.spawn(async (cx) => {
       this.folder = (await exec("test", ["-d", path])).code === 0;
       cx.notify();
     });
   }
 
-  // props.files (from the Files panel): only the markdown viewer items and Open in vim.
+  // props.files (from the Files panel): only Open in vim and Open in Finder (Open in Files on Linux).
+  // props.folder (from the Files panel): whether the path is a folder, without looking.
   list(p) {
-    const all = p.path ? items(p.path, this.folder, p.pane) : [];
-    return p.files ? all.filter(([label]) => label.startsWith("Open in viewer") || label === "Open in vim") : all;
+    const all = p.path ? items(p.path, this.folder) : [];
+    return p.files ? all.filter(([label]) => label === "Open in vim" || label === "Open in Finder" || label === "Open in Files") : all;
   }
 
   choose(i, cx) {

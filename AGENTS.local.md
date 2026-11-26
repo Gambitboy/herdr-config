@@ -301,16 +301,6 @@ account (Claude Code opens the browser; the tab closes when it ends). Esc closes
 
 - **Mod:** `mods/usage/` (popup, 540 wide, as tall as its accounts), opened from `saved-status`.
 
-## Markdown viewer
-
-`mods/markdown/` shows a Markdown file in a pane (props `{ file }`). Its bar:
-file name, Unsaved · ⌘S (Ctrl+S on Linux) while the text differs from the file, Read / Edit,
-and a full screen button (`pane.zoom`; the icon flips while zoomed; hidden
-when the viewer is its tab's only pane). Read
-renders the Markdown; Edit is a Markdown editor (soft wrap). Edits carry
-between the modes until saved. Cmd-S (Ctrl-S on Linux) saves; saving refuses when the file
-changed on disk since it was read, and says so in the bar.
-
 ## Files panel
 
 `mods/saved-files/`, a clone of `files`, is the `files` block in
@@ -327,9 +317,17 @@ folder.
   (Git's list without ignored files, else `find` 12 levels deep), all
   words in the path, names first, 200 shown. Enter opens the first.
 - **Viewer:** click a file to open it in the panel; ← goes back to the tree.
-  Code is syntax highlighted (read only). A changed file has Code, Inline
-  and Split: its changes against HEAD over the whole file, one column or
-  old and new side by side. Images (PNG, JPEG, GIF, WebP, BMP, SVG, ICO;
+  It opens in Read: code syntax highlighted, Markdown rendered. Edit makes it
+  editable (Markdown with soft wrap); a file on another machine has no Edit.
+  A changed file also has Inline and Split: its changes against HEAD over the
+  whole file, one column or old and new side by side.
+- **Editing:** edits carry between Read and Edit until saved. While the text
+  differs from the file, a strip under the bar shows Unsaved · ⌘S (Ctrl+S on
+  Linux). Cmd-S (Ctrl-S on Linux) saves; saving refuses when the file changed
+  on disk since it was read, and says so in the strip. Read shows the first
+  400 KB of a big file; Edit holds the whole file. With unsaved edits, ←
+  asks "Discard unsaved changes?" with Cancel and Discard, and the panel
+  stays on the file when focus moves to another folder. Images (PNG, JPEG, GIF, WebP, BMP, SVG, ICO;
   HEIC, TIFF and AVIF converted with `sips`) and PDFs (the first 50 pages
   through `pdftoppm`) fit the panel's width, from copies in `.cache/`. The
   open file reloads when its changes do. Pictures show for files on this
@@ -337,9 +335,10 @@ folder.
 - **Full screen:** the icon at the top right hides `main` and gives `panel`
   the whole width (its max is 6000); again restores its width. Closing the
   panel or opening the Features page ends it.
-- **Right-click** a file on this computer: Open in vim (a new tab), and for
-  Markdown Open in viewer pane and Open in viewer tab. The menu is
-  `link-menu` with props `{ path, files: true }`.
+- **Right-click** a file on this computer: Open in vim (a new tab) and Open in
+  Finder (the file selected in its folder; Open in Files on Linux). Right-click a folder:
+  Open in Finder (Open in Files on Linux). The menu is `link-menu` with props
+  `{ path, files: true, folder }`.
 - `props().demo { root, file?, mode?, query?, width? }` shows a folder
   without following focus, for screenshots.
 
@@ -350,10 +349,7 @@ Copy path, Open in Finder (Open in Files on Linux), Open in terminal (a new tab 
 space, in that folder). A file: Copy path, Open (the
 system default app), Open in vim (a new tab in the current space running vim on
 it, in its folder; the tab closes when vim quits), Open in Finder (the
-file selected in its folder; on Linux, Open in Files opens its folder). A Markdown file (`.md`, `.markdown`) also has Open in
-viewer pane (the markdown viewer split to the right of the terminal
-clicked in) and Open in viewer tab (the viewer as a new tab in the current
-space, named after the file).
+file selected in its folder; on Linux, Open in Files opens its folder).
 
 - **Mod:** `mods/link-menu/`. `mod.json` claims every file link;
   `link.js` opens the popup in `main.js`. Remote paths pass to Herdr's
@@ -413,8 +409,7 @@ and its screenshots with captions, each at its own size up to 520 px high.
   authors and branches at `/tmp/herdr-shots-repo/acme-web` (rebuilt each
   run). The commit graph shot opens `git-graph` on it; the Graph button shot
   opens a space there for a moment, crops the tab bar's right end, closes
-  that space and shows the one that was shown. `sample.md` is the file the
-  Markdown viewer shot opens.
+  that space and shows the one that was shown.
 
 ## Sync
 

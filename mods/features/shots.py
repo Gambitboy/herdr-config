@@ -157,7 +157,6 @@ HISTORY = [
     ("you", "Tidy the header styles", "main", None, None),
 ]
 
-SAMPLE_MD = os.path.join(HOME, "mods/features/sample.md")
 BAR_W = 1
 SIDEBAR = {"mod": "saved-spaces", "width": 268, "height": 520}
 PORTS = {"mod": "ports", "width": 640, "height": 560}
@@ -199,8 +198,7 @@ def staged():
         ("usage", "usage-button-full.png", "Button: week used up, 5h hidden", {"mod": "saved-status", "width": BAR_W, "height": 28, "props": {"demo": bar(accounts=FULL_WEEK)}}, ("left", 900)),
         ("usage", "usage-popup.png", "Popup: every account", {"mod": "usage", "width": 540, "height": 480, "props": {"demo": {"accounts": ACCOUNTS, "shown": "claude"}}}, None),
         ("usage", "usage-expired.png", "Popup: an expired login with Renew", {"mod": "usage", "width": 540, "height": 480, "props": {"demo": {"accounts": EXPIRED, "shown": "claude-work"}}}, None),
-        ("markdown", "markdown-read.png", "Read", {"mod": "markdown", "width": 720, "height": 520, "props": {"file": SAMPLE_MD}}, None),
-        ("links", "links-md.png", "A Markdown file", {"mod": "link-menu", "width": 260, "height": 260, "props": {"path": f"{CODE}/acme-web/README.md", "demo": {"folder": False}}}, None),
+        ("links", "links-file.png", "A file", {"mod": "link-menu", "width": 260, "height": 180, "props": {"path": f"{CODE}/acme-web/README.md", "demo": {"folder": False}}}, None),
         ("links", "links-folder.png", "A folder", {"mod": "link-menu", "width": 260, "height": 140, "props": {"path": f"{CODE}/acme-web", "demo": {"folder": True}}}, None),
         ("graph", "graph-button.png", "Tab bar: Graph, in a git space", None, "tabbar"),
         ("graph", "graph-pane.png", "The commit graph", {"mod": "git-graph", "width": 420, "height": 640, "props": {"folder": REPO}}, None),
@@ -334,7 +332,7 @@ def main():
             print("shot", file)
             continue
         pane = do("pane.split", {"direction": "right", "mod": "stage", "props": {"open": spec}}).get("pane")
-        time.sleep(2.5 if spec["mod"] in ("git-graph", "markdown") else 1.0)
+        time.sleep(2.5 if spec["mod"] == "git-graph" else 1.0)
         W, Hh = window()
         do("overlay.close")
         if pane:
