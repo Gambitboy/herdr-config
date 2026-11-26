@@ -101,7 +101,9 @@ const isMarkdown = (path) => /\.(md|markdown)$/i.test(path ?? "");
 const linux = () => window()?.platform === "linux";
 
 export default class Files extends View {
-  // props.demo { root, file?, mode?, query? }: a sample copy showing that folder (for the Features page's shots).
+  // props.demo { root, open?, file?, mode?, query?, width?, edited?, confirm? }: a sample copy showing that folder
+  // (for the Features page's shots): `open` folders unfolded, `edited` the editor's text, `confirm` the discard question.
+  // A demo copy never saves.
   init(_props, cx) {
     this.demo = props()?.demo;
     this.saved = new Map();
@@ -180,7 +182,7 @@ export default class Files extends View {
         this.context.watch?.pending?.cancel();
       }
       const saved = this.saved.get(next);
-      this.context = { key: next, cwd, on, dirtyAt: 0 }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
+      this.context = { key: next, cwd, on, dirtyAt: 0 }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders ?? this.demo?.open);
       this.pending = new Set(); this.marks = {}; this.counts = {}; this.show(null); this.error = null; this.limited = false;
       this.allFiles = null; if (this.query) { this.query = ""; this.search.set_value(""); }
       this.loading = false;
@@ -323,6 +325,7 @@ export default class Files extends View {
         this.text = text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) + "\n… (file truncated)" : text;
         if (this.mode === "edit" && !this.canEdit()) this.mode = "read";
         if (this.mode === "edit") this.makeEditable(path);
+        if (this.demo?.confirm) this.confirm = true;
         else if (this.mode === "read") { if (!isMarkdown(path)) this.makeEditor(path); }
         else await this.loadDiff(path, context);
       } catch (e) { if (this.file === path && this.current(context)) this.fileError = `Cannot show this file: ${e.message ?? e}`; }
@@ -345,12 +348,13 @@ export default class Files extends View {
         ? { heading: t.ansi4, strong: t.foreground, emphasis: t.foreground, code: t.ansi2, quote: t.muted, list: t.ansi5, link: t.ansi6 }
         : { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
     this.editor.on("change", (_e, cx) => cx.notify());
-    this.editor.focus();
+    if (this.demo?.edited !== undefined) this.editor.set_value(this.demo.edited);
+    else this.editor.focus();
   }
 
   // Files on this computer only: Herdr writes files here only.
   canEdit() {
-    return !this.demo && !this.on && !this.media && !this.fileError && typeof this.disk === "string";
+    return !this.on && !this.media && !this.fileError && typeof this.disk === "string";
   }
 
   dirty() {
@@ -358,7 +362,7 @@ export default class Files extends View {
   }
 
   save(cx) {
-    if (!this.dirty()) return;
+    if (this.demo || !this.dirty()) return;
     const value = this.editor.value(), path = this.file, full = `${this.root}/${path}`;
     cx.spawn(async cx => {
       try {

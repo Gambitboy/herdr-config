@@ -12,6 +12,7 @@ HOME = os.path.expanduser("~/.config/herdr-app")
 OUT = os.path.join(HOME, "mods/features/shots")
 TMP = os.path.join(OUT, ".window.png")
 REPO = "/tmp/herdr-shots-repo/acme-web"
+PROJECT = os.path.join(os.path.realpath("/tmp"), "herdr-shots-files/acme-web")  # as git reports it: macOS's /tmp is /private/tmp
 NOW = int(time.time() * 1000)
 H, M, D = 3600_000, 60_000, 86400_000
 
@@ -160,6 +161,7 @@ HISTORY = [
 BAR_W = 1
 SIDEBAR = {"mod": "saved-spaces", "width": 268, "height": 520}
 PORTS = {"mod": "ports", "width": 640, "height": 560}
+FILES = {"mod": "saved-files", "width": 420, "height": 560}
 
 
 def staged():
@@ -198,6 +200,16 @@ def staged():
         ("usage", "usage-button-full.png", "Button: week used up, 5h hidden", {"mod": "saved-status", "width": BAR_W, "height": 28, "props": {"demo": bar(accounts=FULL_WEEK)}}, ("left", 900)),
         ("usage", "usage-popup.png", "Popup: every account", {"mod": "usage", "width": 540, "height": 480, "props": {"demo": {"accounts": ACCOUNTS, "shown": "claude"}}}, None),
         ("usage", "usage-expired.png", "Popup: an expired login with Renew", {"mod": "usage", "width": 540, "height": 480, "props": {"demo": {"accounts": EXPIRED, "shown": "claude-work"}}}, None),
+        ("files", "files-tree.png", "The tree: icons, changes and when each file was edited", {**FILES, "props": {"demo": {"root": PROJECT, "open": ["src"]}}}, None),
+        ("files", "files-search.png", "Search: every file, names first", {**FILES, "props": {"demo": {"root": PROJECT, "query": "login"}}}, None),
+        ("files", "files-read.png", "Read: code", {**FILES, "props": {"demo": {"root": PROJECT, "file": "src/api.ts"}}}, None),
+        ("files", "files-markdown.png", "Read: Markdown rendered", {**FILES, "props": {"demo": {"root": PROJECT, "file": "README.md"}}}, None),
+        ("files", "files-edit.png", "Edit: unsaved changes", {**FILES, "props": {"demo": {"root": PROJECT, "file": "README.md", "mode": "edit", "edited": README + EDITED}}}, None),
+        ("files", "files-discard.png", "← with unsaved changes: asks first", {**FILES, "props": {"demo": {"root": PROJECT, "file": "README.md", "mode": "edit", "edited": README + EDITED, "confirm": True}}}, None),
+        ("files", "files-inline.png", "Inline: changes against HEAD", {**FILES, "props": {"demo": {"root": PROJECT, "file": "src/login.ts", "mode": "inline"}}}, None),
+        ("files", "files-split.png", "Split: old and new side by side", {**FILES, "width": 720, "props": {"demo": {"root": PROJECT, "file": "src/login.ts", "mode": "split"}}}, None),
+        ("files", "files-menu-file.png", "Right-click a file", {"mod": "link-menu", "width": 240, "height": 117, "props": {"path": f"{CODE}/acme-web/src/login.ts", "files": True, "folder": False}}, None),
+        ("files", "files-menu-folder.png", "Right-click a folder", {"mod": "link-menu", "width": 240, "height": 86, "props": {"path": f"{CODE}/acme-web/src", "files": True, "folder": True}}, None),
         ("links", "links-file.png", "A file", {"mod": "link-menu", "width": 260, "height": 180, "props": {"path": f"{CODE}/acme-web/README.md", "demo": {"folder": False}}}, None),
         ("links", "links-folder.png", "A folder", {"mod": "link-menu", "width": 260, "height": 140, "props": {"path": f"{CODE}/acme-web", "demo": {"folder": True}}}, None),
         ("graph", "graph-button.png", "Tab bar: Graph, in a git space", None, "tabbar"),
@@ -295,6 +307,109 @@ def make_repo():
     git("checkout", "-q", "main")
 
 
+# The Files panel's mock project: committed files, then one file changed and one added, edited at made-up times.
+README = """# acme-web
+
+The Acme storefront: product pages, checkout and the account area.
+
+## Run it
+
+```sh
+npm install
+npm run dev
+```
+
+## Layout
+
+- `src/` the app: pages, the API client and login
+- `tests/` unit tests, run with `npm test`
+"""
+EDITED = "\n## Deploy\n\nMerges to `main` deploy to staging; tags deploy to production.\n"
+PROJECT_FILES = {
+    "README.md": README,
+    "package.json": '{\n  "name": "acme-web",\n  "version": "1.2.0",\n  "scripts": { "dev": "vite", "test": "vitest" }\n}\n',
+    "tsconfig.json": '{\n  "compilerOptions": { "strict": true, "target": "ES2022" }\n}\n',
+    "src/api.ts": """const BASE = "https://api.acme.test";
+
+export async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { credentials: "include" });
+  if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error(`POST ${path}: ${res.status}`);
+  return res.json() as Promise<T>;
+}
+""",
+    "src/login.ts": """import { post } from "./api";
+
+export type Session = { user: string; expires: number };
+
+export async function login(email: string, password: string): Promise<Session> {
+  return post<Session>("/session", { email, password });
+}
+
+export function expired(session: Session): boolean {
+  return Date.now() > session.expires;
+}
+""",
+    "src/main.ts": 'import { mountStore } from "./store";\n\nmountStore(document.getElementById("app")!);\n',
+    "src/store.ts": 'export function mountStore(root: HTMLElement) {\n  root.textContent = "Acme";\n}\n',
+    "tests/login.test.ts": 'import { expired } from "../src/login";\nimport { test, expect } from "vitest";\n\ntest("past sessions are expired", () => {\n  expect(expired({ user: "jo", expires: 0 })).toBe(true);\n});\n',
+}
+LOGIN_CHANGED = """import { post } from "./api";
+
+export type Session = { user: string; expires: number };
+
+const RETRIES = 2;
+
+export async function login(email: string, password: string): Promise<Session> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await post<Session>("/session", { email, password });
+    } catch (error) {
+      if (attempt >= RETRIES) throw error;
+    }
+  }
+}
+
+export function expired(session: Session): boolean {
+  return Date.now() >= session.expires;
+}
+"""
+CHART = 'export function hourly(points: number[]): string {\n  return points.map((p) => "▁▂▃▄▅▆▇█"[Math.min(7, Math.floor(p / 13))]).join("");\n}\n'
+AGES = {"README.md": 3 * 3600, "package.json": 9 * 86400, "tsconfig.json": 40 * 86400, "src/api.ts": 2 * 86400,
+        "src/login.ts": 5 * 60, "src/chart.ts": 20, "src/main.ts": 12 * 86400, "src/store.ts": 6 * 3600, "tests/login.test.ts": 4 * 86400}
+
+
+def make_project():
+    shutil.rmtree(os.path.dirname(PROJECT), ignore_errors=True)
+    os.makedirs(PROJECT)
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "You",
+           "GIT_AUTHOR_EMAIL": "you@example.com", "GIT_COMMITTER_NAME": "You", "GIT_COMMITTER_EMAIL": "you@example.com"}
+    git = lambda *a: subprocess.run(["git", "-c", "commit.gpgsign=false", *a], cwd=PROJECT, env=env, capture_output=True, check=True)
+    def put(path, text):
+        os.makedirs(os.path.dirname(os.path.join(PROJECT, path)), exist_ok=True)
+        open(os.path.join(PROJECT, path), "w").write(text)
+    for path, text in PROJECT_FILES.items():
+        put(path, text)
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", "Acme storefront")
+    put("src/login.ts", LOGIN_CHANGED)
+    put("src/chart.ts", CHART)
+    now = time.time()
+    for path, age in AGES.items():
+        os.utime(os.path.join(PROJECT, path), (now - age, now - age))
+
+
 # ---- Shots ----------------------------------------------------------------------------------------
 
 def main():
@@ -312,6 +427,8 @@ def main():
         manifest[feature] = [x for x in manifest.get(feature, []) if x["file"] not in {s[1] for s in shots}]
     if any(s[0] == "graph" for s in shots):
         make_repo()
+    if any(s[0] == "files" for s in shots):
+        make_project()
     scale = measure_scale()
     print("scale", scale)
 
@@ -332,7 +449,7 @@ def main():
             print("shot", file)
             continue
         pane = do("pane.split", {"direction": "right", "mod": "stage", "props": {"open": spec}}).get("pane")
-        time.sleep(2.5 if spec["mod"] == "git-graph" else 1.0)
+        time.sleep({"git-graph": 2.5, "saved-files": 4.0}.get(spec["mod"], 1.0))
         W, Hh = window()
         do("overlay.close")
         if pane:

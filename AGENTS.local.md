@@ -339,8 +339,10 @@ folder.
   Finder (the file selected in its folder; Open in Files on Linux). Right-click a folder:
   Open in Finder (Open in Files on Linux). The menu is `link-menu` with props
   `{ path, files: true, folder }`.
-- `props().demo { root, file?, mode?, query?, width? }` shows a folder
-  without following focus, for screenshots.
+- `props().demo { root, open?, file?, mode?, query?, width?, edited?, confirm? }`
+  shows a folder without following focus, for screenshots: `open` lists
+  folders shown unfolded, `edited` is the editor's text, `confirm` shows the
+  discard question. A demo copy never saves.
 
 ## Link menu
 
@@ -405,6 +407,10 @@ and its screenshots with captions, each at its own size up to 520 px high.
     wifi, tailscale, user, port }`; `awake`: `{ mode, active }`;
     `saved-spaces-menu`: `{ homeSaved }`; `link-menu`: `{ folder }` (whether
     the path is a folder, without looking).
+- **Files shots:** the script builds a made-up project at
+  `/tmp/herdr-shots-files/acme-web` (rebuilt each run): a committed
+  storefront with `src/login.ts` changed, `src/chart.ts` added and made-up
+  edit times. The `saved-files` shots show it through `props().demo`.
 - **Graph shots:** the script builds a throwaway repo with made-up commits,
   authors and branches at `/tmp/herdr-shots-repo/acme-web` (rebuilt each
   run). The commit graph shot opens `git-graph` on it; the Graph button shot

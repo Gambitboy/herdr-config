@@ -238,5 +238,67 @@
    "w": 200,
    "h": 58
   }
+ ],
+ "files": [
+  {
+   "file": "files-tree.png",
+   "caption": "The tree: icons, changes and when each file was edited",
+   "w": 420,
+   "h": 560
+  },
+  {
+   "file": "files-search.png",
+   "caption": "Search: every file, names first",
+   "w": 420,
+   "h": 560
+  },
+  {
+   "file": "files-read.png",
+   "caption": "Read: code",
+   "w": 420,
+   "h": 560
+  },
+  {
+   "file": "files-markdown.png",
+   "caption": "Read: Markdown rendered",
+   "w": 420,
+   "h": 560
+  },
+  {
+   "file": "files-edit.png",
+   "caption": "Edit: unsaved changes",
+   "w": 420,
+   "h": 560
+  },
+  {
+   "file": "files-discard.png",
+   "caption": "\u2190 with unsaved changes: asks first",
+   "w": 420,
+   "h": 560
+  },
+  {
+   "file": "files-inline.png",
+   "caption": "Inline: changes against HEAD",
+   "w": 420,
+   "h": 560
+  },
+  {
+   "file": "files-split.png",
+   "caption": "Split: old and new side by side",
+   "w": 720,
+   "h": 560
+  },
+  {
+   "file": "files-menu-file.png",
+   "caption": "Right-click a file",
+   "w": 240,
+   "h": 117
+  },
+  {
+   "file": "files-menu-folder.png",
+   "caption": "Right-click a folder",
+   "w": 240,
+   "h": 86
+  }
  ]
 }
