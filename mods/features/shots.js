@@ -293,13 +293,13 @@ export const SHOTS = {
    "file": "files-menu-file.png",
    "caption": "Right-click a file",
    "w": 240,
-   "h": 117
+   "h": 210
   },
   {
    "file": "files-menu-folder.png",
    "caption": "Right-click a folder",
    "w": 240,
-   "h": 86
+   "h": 117
   }
  ]
 };
