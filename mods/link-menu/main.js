@@ -1,4 +1,5 @@
-// Menu for a Cmd-clicked file or folder path in a terminal. Opened as a popup with props { path }.
+// Menu for a Cmd-clicked file or folder path in a terminal, or a file or folder right-clicked in the Files panel.
+// Opened as a popup with props { path }.
 // ↑/↓ move, Enter runs, Esc closes.
 
 import { View, div, svg } from "gpui-kit";
@@ -50,11 +51,11 @@ export default class LinkMenu extends View {
     });
   }
 
-  // props.files (from the Files panel): only Open in vim and Open in Finder (Open in Files on Linux).
+  // props.files (from the Files panel): no Open in terminal.
   // props.folder (from the Files panel): whether the path is a folder, without looking.
   list(p) {
     const all = p.path ? items(p.path, this.folder) : [];
-    return p.files ? all.filter(([label]) => label === "Open in vim" || label === "Open in Finder" || label === "Open in Files") : all;
+    return p.files ? all.filter(([label]) => label !== "Open in terminal") : all;
   }
 
   choose(i, cx) {

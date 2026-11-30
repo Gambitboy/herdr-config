@@ -45,7 +45,7 @@ export const FEATURES = [
   {
     id: "files", name: "Files panel",
     about: "The focused terminal's folder as a tree, with Git changes and when each file was edited, and a search over every file. Click a file to read it: code highlighted, Markdown rendered. Edit it and save by hand; saving refuses when the file changed on disk. Changed files also show their changes inline or split.",
-    open: "Tab bar: Files. Right-click a file or folder: Open in vim, Open in Finder.",
+    open: "Tab bar: Files. Right-click a file: Copy path, Open in viewer, Open, Open in vim, Open in Finder. Right-click a folder: Copy path, Open in Finder.",
     keys: [["⌘S", "save"], ["←", "back to the tree"]],
   },
   {

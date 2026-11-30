@@ -347,10 +347,11 @@ folder.
 - **Full screen:** the icon at the top right hides `main` and gives `panel`
   the whole width (its max is 6000); again restores its width. Closing the
   panel or opening the Features page ends it.
-- **Right-click** a file on this computer: Open in vim (a new tab) and Open in
-  Finder (the file selected in its folder; Open in Files on Linux). Right-click a folder:
-  Open in Finder (Open in Files on Linux). The menu is `link-menu` with props
-  `{ path, files: true, folder }`.
+- **Right-click** a file on this computer: Copy path, Open in viewer, Open
+  (the system default app), Open in vim (a new tab) and Open in Finder (the
+  file selected in its folder; Open in Files on Linux), as in the link menu.
+  Right-click a folder: Copy path and Open in Finder (Open in Files on
+  Linux). The menu is `link-menu` with props `{ path, files: true, folder }`.
 - `props().demo { root, open?, file?, mode?, query?, width?, edited?, confirm? }`
   shows a folder without following focus, for screenshots: `open` lists
   folders shown unfolded, `edited` is the editor's text, `confirm` shows the

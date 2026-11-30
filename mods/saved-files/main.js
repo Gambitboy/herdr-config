@@ -467,7 +467,7 @@ export default class Files extends View {
   }
 
   openMenu(path, dir) {
-    const items = dir ? 1 : 2;
+    const items = dir ? 2 : 5;
     openOverlay({ mod: "link-menu", kind: "popup", width: 240, height: 55 + items * 31, props: { path: `${this.root}/${path}`, files: true, folder: Boolean(dir) } });
   }
 
