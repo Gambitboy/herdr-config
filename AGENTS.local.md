@@ -38,6 +38,7 @@ when nothing is open in them.
     Rename group, Delete group and Delete worktree dialogs.
   - `mods/saved-folders/`: the folder browser a machine header's **+**
     opens (props `{ machine }`).
+  - `mods/saved-agents/`: the Agents list, a clone of `agents`.
 - **Data:** `shared("saved.spaces")`, stored in `shared.json`:
   `[{ id, name, folder, machine, space, opening, openAt, group }]`. `machine`
   is the machine the space opens on, null or absent for this computer. `space` is the id of the live
@@ -52,6 +53,9 @@ when nothing is open in them.
   display order. `color` is a palette name (`ansi1`–`ansi6`).
   Avatar colors use `shared("space.colors")`, keyed by entry id.
   Open spaces only: `shared("saved.openOnly")`, true while on.
+  Machines that are down: `shared("machines.down")`: names of machines whose
+  core reports `unreachable` or `needs_login` (`hc machine ls`, every 5 s,
+  written by `saved-spaces`).
   Multi-selection: `shared("saved.selection")`: `["e:<entry id>" | "s:<space id>"]`;
   keys for spaces that no longer exist are dropped automatically.
 
@@ -119,6 +123,14 @@ when nothing is open in them.
   open: closes its tabs and keeps it saved, dimmed), Delete…. The group
   picker lists Create new group… and the other groups. Delete asks first,
   removes it from the list and closes everything open in it.
+- A machine is down while `shared("machines.down")` lists it or its
+  `machines()` layout is `unavailable`. While it is down, its spaces are left
+  out of the sidebar (its header stays, showing its state), its saved spaces
+  show dimmed, and its agents are left out of the Agents list
+  (`saved-agents`). They come back once the machine is connected. If the
+  shown space is on that machine, the sidebar shows the first open space in
+  sidebar order instead (this computer first: saved spaces, ungrouped then by
+  group, then unsaved ones).
 - Spaces not in the saved list (made by New worktree, agents, scripts) are
   listed under **Not saved**, which is hidden when there are none. Right-click: Save, Copy path, Open in Finder (Open in Files on Linux), Rename, Close….
   Close asks first.
@@ -348,11 +360,17 @@ folder.
 
 Cmd-click a file or folder path in a terminal to open a menu. A folder:
 Copy path, Open in Finder (Open in Files on Linux), Open in terminal (a new tab in the current
-space, in that folder). A file: Copy path, Open (the
+space, in that folder). A file: Copy path, Open in viewer (shows the Files
+panel with the file open in its viewer), Open (the
 system default app), Open in vim (a new tab in the current space running vim on
 it, in its folder; the tab closes when vim quits), Open in Finder (the
 file selected in its folder; on Linux, Open in Files opens its folder).
 
+- **Open in viewer:** sets `shared("files.open")` `{ path, at }` and shows
+  the panel's `files` block. `saved-files` opens the file within 500 ms,
+  as a path from the panel's folder (`../` when it is outside it); with
+  unsaved edits it asks "Discard unsaved changes?" first. Requests older
+  than 10 s when first seen are ignored. Files on this computer only.
 - **Mod:** `mods/link-menu/`. `mod.json` claims every file link;
   `link.js` opens the popup in `main.js`. Remote paths pass to Herdr's
   default opener.

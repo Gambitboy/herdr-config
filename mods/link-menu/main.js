@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, theme, exec, run, window } from "herdr";
+import { props, closeOverlay, theme, exec, run, window, setShared } from "herdr";
 
 const parent = (path) => path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/";
 
@@ -19,6 +19,12 @@ const items = (path, folder) => [
         ["Open in terminal", "terminal", () => run("tab.new", { folder: path })],
       ]
     : [
+        // The Files panel picks this up (saved-files) and shows the file in its viewer.
+        ["Open in viewer", "panel-right", () => {
+          setShared("files.open", { path, at: Date.now() });
+          run("layout.select", { stack: "panel-body", child: "files" });
+          run("layout.show", { id: "panel" });
+        }],
         ["Open", "file-text", () => exec(window()?.platform === "linux" ? "xdg-open" : "open", [path])],
         ["Open in vim", "square-pen", () => run("tab.new", { folder: parent(path), argv: ["vim", path] })],
         window()?.platform === "linux"

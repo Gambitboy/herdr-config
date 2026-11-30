@@ -5,7 +5,7 @@
 // changed on disk since it was read. Unsaved edits keep the file open until saved or discarded.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Scrollbar, TextView, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, props, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, openOverlay, run, layout } from "herdr";
+import { spaces, panes, focused, props, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, openOverlay, run, layout, shared } from "herdr";
 import { ICONS } from "./icons.js";
 import { PER_FOLDER, git, directory, lineCounts, allFiles, isMedia, prepareMedia } from "./fs.js";
 import { inlineRows, addedRows, splitRows } from "./diff.js";
@@ -52,6 +52,14 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
     return scan;
   }
   return null;
+}
+
+// abs as a path from root ("../x" when it is outside it), the way show() takes files.
+function relative(root, abs) {
+  const a = root.replace(/\/+$/, "").split("/"), b = abs.split("/");
+  let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+  return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/");
 }
 
 function location() {
@@ -118,6 +126,7 @@ export default class Files extends View {
   }
 
   refreshIfDue(cx) {
+    this.openRequested(cx);
     // Closing the panel or opening the Features page ends full screen.
     if (this.fullOn && (!shown("panel") || shown("features"))) this.exitFull(cx);
     const active = window()?.active !== false, context = this.context;
@@ -149,6 +158,19 @@ export default class Files extends View {
         if (context.watch === watch) context.watch = null;
       }
     });
+  }
+
+  // shared("files.open") { path, at }: a local file the link menu's Open in viewer asked for. With unsaved edits it
+  // asks to discard first and opens once they are saved or discarded.
+  openRequested(cx) {
+    const want = shared("files.open");
+    if (this.demo || !want?.path || want.at <= (this.opened ?? 0) || !this.root || this.on) return;
+    // An old request (from before this copy started, kept in shared.json) is not opened.
+    if (want.at !== this.seen) { this.seen = want.at; if (Date.now() - want.at > 10000) { this.opened = want.at; return; } }
+    if (this.dirty()) { if (!this.confirm) { this.confirm = true; cx.notify(); } return; }
+    this.opened = want.at;
+    this.show(relative(this.root, want.path), cx);
+    cx.notify();
   }
 
   location() {

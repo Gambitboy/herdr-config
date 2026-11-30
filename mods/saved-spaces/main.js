@@ -27,6 +27,12 @@ function place(s, ps) {
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
 const KEY = "saved.spaces";
+// Machines that can't be used now: their layout can't be read, or their core says they're unreachable or need a login.
+// shared("machines.down") holds the core's verdict (refreshMachines); machines() is read live.
+const DOWN = "machines.down";
+const downMachines = () => new Set([...(shared(DOWN) ?? []), ...machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name)]);
+// Spaces on a machine that is down are left out of the list: nothing in them can be used or closed.
+const usable = () => { const down = downMachines(); return spaces().filter((s) => !s.machine || !down.has(s.machine)); };
 const GROUPS = "saved.groups";
 const saved = () => shared(KEY) ?? [];
 const groups = () => shared(GROUPS) ?? [];
@@ -139,7 +145,7 @@ export default class Spaces extends View {
     const d = this.demo;
     this.src = d
       ? { spaces: () => d.spaces ?? [], panes: () => d.panes ?? [], saved: () => d.saved ?? [], groups: () => d.groups ?? [], colors: () => d.colors ?? {} }
-      : { spaces, panes, saved, groups, colors: () => shared("space.colors") ?? {} };
+      : { spaces: usable, panes, saved, groups, colors: () => shared("space.colors") ?? {} };
     if (d) for (const [folder, g] of Object.entries(d.git ?? {})) {
       this.git[JSON.stringify([null, folder])] = { ahead: 0, behind: 0, trees: [], linked: false, repo: JSON.stringify([null, `${folder}/.git`]), ...g };
     }
@@ -169,19 +175,52 @@ export default class Spaces extends View {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     if (this.demo) return;
     this.refreshMachines(cx);
-    cx.timer.every(15000, cx => this.refreshMachines(cx));
+    cx.timer.every(5000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
   }
 
   checkNew(cx) {
     this.link();
+    this.leaveDown();
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
+  }
+
+  // The shown space is on a machine that went down: show the first open space in the sidebar instead.
+  leaveDown() {
+    const active = spaces().find((s) => s.active);
+    if (!active?.machine || !downMachines().has(active.machine)) return;
+    if (this.left?.id === active.id && Date.now() - this.left.at < 2000) return;
+    const target = this.firstOpen();
+    if (!target) return;
+    this.left = { id: active.id, at: Date.now() };
+    run("space.select", { id: target });
+  }
+
+  // The first open space in sidebar order: per machine (this computer first), its saved spaces (loose, then by
+  // group), then its unsaved ones.
+  firstOpen() {
+    const open = new Set(usable().map((s) => s.id));
+    const entries = saved();
+    const gs = groups();
+    const known = new Set(gs.map((g) => g.id));
+    const linked = new Set(entries.map((e) => e.space).filter(Boolean));
+    const rows = this.ordered().filter((r) => !linked.has(r.w.id));
+    const names = [null, ...[...new Set([...entries.map((e) => e.machine), ...rows.map((r) => r.w.machine)].filter(Boolean))].sort()];
+    for (const m of names) {
+      const here = entries.filter((e) => (e.machine ?? null) === m);
+      const list = [...here.filter((e) => !known.has(e.group)), ...gs.flatMap((g) => here.filter((e) => e.group === g.id))];
+      const e = list.find((e) => open.has(e.space));
+      if (e) return e.space;
+      const r = rows.find((r) => (r.w.machine ?? null) === m);
+      if (r) return r.w.id;
+    }
+    return null;
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -238,6 +277,8 @@ export default class Spaces extends View {
   refreshMachines(cx) {
     cx.spawn(async cx => {
       try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
+      const down = this.machines.filter((m) => m.state === "unreachable" || m.state === "needs_login").map((m) => m.name).sort();
+      if (JSON.stringify(down) !== JSON.stringify(shared(DOWN) ?? [])) setShared(DOWN, down);
       cx.notify();
     });
   }
@@ -925,7 +966,8 @@ export default class Spaces extends View {
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = this.src.spaces();
     const entries = this.src.saved();
-    const ids = new Set([...sp.map(p => p.id), ...entries.map(e => e.id)]);
+    // Spaces hidden while their machine is down keep their colours.
+    const ids = new Set([...(this.demo ? sp : spaces()).map(p => p.id), ...entries.map(e => e.id)]);
     const kept = Object.fromEntries(Object.entries(this.src.colors()).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(this.src.colors()).length;
     for (const p of sp) {
