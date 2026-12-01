@@ -45,7 +45,8 @@ when nothing is open in them.
   Herdr space opened for the entry, or null. `opening` is set while a new
   space is starting and cleared once the sidebar links it (10 s limit).
   The sidebar links an entry only to a space that appeared after `opening`
-  was set, never to a space that already existed. `openAt` is the folder the
+  was set, never to a space that already existed. An entry on another
+  machine keeps its link while that machine's layout isn't ready. `openAt` is the folder the
   space is opening in when that is one of its worktrees, else null; the new
   space must be in that folder to be linked.
   `group` is a group id, or null/absent for an ungrouped space.
@@ -262,7 +263,16 @@ its tabs under it (program icon and label as the sidebar draws them). Spaces
 with nothing open are left out. A tab's use is each of its terminals' shell
 (pid from `hc get`) and everything under it; a tab's CPU is its share of
 the whole Mac (`ps` per-core figures over the core count; on Linux, its share of all cores' time since the last refresh, from `/proc/<pid>/stat` against `/proc/stat`). Last row: Herdr (app and core), the Herdr app and
-herdr-core processes outside the terminals. Esc closes.
+herdr-core processes outside the terminals.
+
+With another machine connected (its layout ready, not in
+`shared("machines.down")`), the list has a section per machine, this computer
+first: a header (name, the machine's CPU %, memory used / total GB), its saved
+spaces and its own groups, its Not saved ones, and its herdr-core row. Another
+machine is read there (`exec` with `on`), as on Linux: its CPU is the busy
+share of `/proc/stat`, its memory MemTotal less MemAvailable, and each tab's
+use its shells' process trees from `/proc/<pid>/stat` (pids from `hc get`).
+Herdr, Agents and Other terminals count this computer's tabs only. Esc closes.
 
 - **Mod:** `mods/resources/` (popup, 460×480), opened from `saved-status`.
 
@@ -420,7 +430,7 @@ and its screenshots with captions, each at its own size up to 520 px high.
     { name, branch, ahead, behind, trees } }, tabsOpen, treesOpen,
     selection, hover, openOnly }`, the whole sidebar.
   - `resources`: `{ spaces, panes, saved, groups, colors, use: { terminals,
-    herdr }, mac }`.
+    herdr }, mac, remote: { <machine>: { use, load } } }`.
   - `ports`: `{ procs: [{ pid, path, addrs, space, tab, color }], favorites,
     search, range, udp, onlyFavorites, addresses, sort, desc, open, ending }`.
   - `saved-status`: `{ phones, load, ports, branch, agents, needs, awake,

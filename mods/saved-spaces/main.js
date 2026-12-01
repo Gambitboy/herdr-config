@@ -423,8 +423,10 @@ export default class Spaces extends View {
     // Only a space that appeared since the last look can be the one just opened.
     const fresh = new Set(sp.map((s) => s.id).filter((id) => !this.before.has(id)));
     this.before = ids;
+    // Until a machine's layout is ready its spaces are missing from spaces(): keep their links.
+    const ready = new Set(machines().filter((m) => m.name && m.layout === "ready").map((m) => m.name));
     const next = list.map((e) => {
-      if (ids.has(e.space)) return e;
+      if (ids.has(e.space) || (e.machine && !ready.has(e.machine))) return e;
       if (!e.opening) return e.space ? { ...e, space: null } : e;
       const s = sp.find((s) => fresh.has(s.id) && (s.machine ?? null) === (e.machine ?? null) && !claimed.has(s.id) && (s.folder || (s.machine ? "" : home())) === (e.openAt ?? e.folder) && s.name === e.name);
       if (s) { claimed.add(s.id); return { ...e, space: s.id, opening: null, openAt: null }; }
