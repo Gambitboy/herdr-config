@@ -5,7 +5,7 @@
 // props.demo: a sample { homeSaved } for the Features page's screenshots (the + menu as if Home were saved or not).
 // ↑/↓ move, Enter runs, Esc closes.
 // Saved spaces live in shared("saved.spaces"): [{ id, name, folder, machine, space, opening, group }] (machine: null on this computer);
-// groups in shared("saved.groups"): [{ id, name, color, folded }];
+// groups in shared("saved.groups"): [{ id, name, color, folded, machine }] (machine: null on this computer);
 // the multi-selection in shared("saved.selection"): ["e:<entry id>" | "s:<space id>"].
 
 import { View, div, svg } from "gpui-kit";
@@ -17,6 +17,8 @@ const GROUPS = "saved.groups";
 const SELECTION = "saved.selection";
 const saved = () => shared(KEY) ?? [];
 const groups = () => shared(GROUPS) ?? [];
+// The groups of one machine (null: this computer).
+const groupsOn = (m) => groups().filter((g) => (g.machine ?? null) === (m ?? null));
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 const COLORS = [["Teal", "ansi6"], ["Orange", "ansi3"], ["Blue", "ansi4"], ["Purple", "ansi5"], ["Green", "ansi2"], ["Pink", "ansi1"]];
 const newId = () => `ss${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -128,11 +130,12 @@ function items(p) {
     case "bulk": {
       const { entries, loose } = selection();
       const ids = entries.map((e) => e.id);
+      const oneMachine = new Set(entries.map((e) => e.machine ?? null)).size === 1;
       const open = [...entries.filter((e) => live(e.space)).map((e) => e.space), ...loose.map((s) => s.id)];
       const done = (act) => () => { act(); clearSelection(); };
       return [
         ...(saveable(loose).length ? [[`Save ${saveable(loose).length}`, "pin", done(() => save(loose))]] : []),
-        ...(entries.length ? [[`Move ${entries.length} to group…`, "layers", () => popup({ kind: "groups", entries: ids })]] : []),
+        ...(entries.length && oneMachine ? [[`Move ${entries.length} to group…`, "layers", () => popup({ kind: "groups", entries: ids })]] : []),
         ...(entries.some((e) => groups().some((g) => g.id === e.group)) ? [["Remove from group", "minus", done(() => setGroup(ids, null))]] : []),
         ...(open.length ? [[`Close ${open.length}…`, "square", () => dialog({ kind: "bulk-close", spaces: open }, 170)]] : []),
         ...(entries.length ? [[`Delete ${entries.length}…`, "x", () => dialog({ kind: "bulk-delete", entries: ids }, 170)]] : []),
@@ -140,16 +143,19 @@ function items(p) {
     }
     case "groups": {
       const one = p.entries.length === 1 ? saved().find((e) => e.id === p.entries[0]) : null;
+      const machine = saved().find((e) => e.id === p.entries[0])?.machine ?? null;
       return [
-        ["Create new group…", "plus", () => dialog({ kind: "new-group", entries: p.entries })],
-        ...groups().filter((g) => g.id !== one?.group).map((g) => [g.name, { color: g.color }, () => { setGroup(p.entries, g.id); clearSelection(); }]),
+        ["Create new group…", "plus", () => dialog({ kind: "new-group", entries: p.entries, machine })],
+        ...groupsOn(machine).filter((g) => g.id !== one?.group).map((g) => [g.name, { color: g.color }, () => { setGroup(p.entries, g.id); clearSelection(); }]),
       ];
     }
     case "group": {
       const g = p.group;
       const open = saved().filter((e) => e.group === g.id && live(e.space)).map((e) => e.space);
       return [
-        chooseFolder(g.id),
+        g.machine
+          ? ["Add Folder", "folder-plus", () => openOverlay({ mod: "saved-folders", kind: "dialog", width: 520, height: 480, props: { machine: g.machine, group: g.id } })]
+          : chooseFolder(g.id),
         ["Rename group", "square-pen", () => dialog({ kind: "rename-group", group: g })],
         ["Change colour…", "settings", () => popup({ kind: "colors", group: g })],
         ...(open.length ? [["Close all spaces…", "square", () => dialog({ kind: "bulk-close", spaces: open }, 170)]] : []),

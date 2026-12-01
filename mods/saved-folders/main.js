@@ -1,5 +1,5 @@
 // Adds a saved space from a folder on any machine: browse its folders or type a path. Opened as a dialog
-// with props { machine } (null: this computer). Add saves the folder and opens a space there.
+// with props { machine, group } (machine null: this computer; group: the group a new entry joins). Add saves the folder and opens a space there.
 // Enter in the path box goes to that folder; Esc closes.
 
 import { View, div, svg } from "gpui-kit";
@@ -17,6 +17,7 @@ const LIST = 'cd "${1:-$HOME}" 2>/dev/null || exit 3; pwd; for d in */; do [ -d 
 export default class SavedFolders extends View {
   init(_props, cx) {
     this.machine = props()?.machine ?? null;
+    this.group = props()?.group ?? null;
     this.folder = null;
     this.children = [];
     this.error = null;
@@ -49,7 +50,7 @@ export default class SavedFolders extends View {
     closeOverlay(props().overlay);
     const there = saved().find((e) => (e.machine ?? null) === machine && e.folder === folder);
     if (there?.space) return run("space.select", { id: there.space });
-    const entry = there ?? { id: newId(), name: base(folder), folder, machine, space: null, group: null };
+    const entry = there ?? { id: newId(), name: base(folder), folder, machine, space: null, group: this.group };
     setShared(KEY, [...saved().filter((e) => e.id !== entry.id), { ...entry, opening: Date.now() }]);
     run("space.new", { folder, name: entry.name, machine: machine ?? "" });
   }

@@ -49,8 +49,9 @@ when nothing is open in them.
   space is opening in when that is one of its worktrees, else null; the new
   space must be in that folder to be linked.
   `group` is a group id, or null/absent for an ungrouped space.
-  Groups: `shared("saved.groups")`: `[{ id, name, color, folded }]`, in
-  display order. `color` is a palette name (`ansi1`–`ansi6`).
+  Groups: `shared("saved.groups")`: `[{ id, name, color, folded, machine }]`, in
+  display order. `color` is a palette name (`ansi1`–`ansi6`). `machine` is
+  the machine the group belongs to, null or absent for this computer.
   Avatar colors use `shared("space.colors")`, keyed by entry id.
   Open spaces only: `shared("saved.openOnly")`, true while on.
   Machines that are down: `shared("machines.down")`: names of machines whose
@@ -73,20 +74,20 @@ when nothing is open in them.
   ungrouped ones) on the same machine; spaces never drag between groups or machines.
 - Once another machine is known, the list has a section per machine, this
   computer first: a header (name, **+**, a dot green while connected, a
-  chevron that folds the section), that machine's saved spaces and groups
-  (a group shows its members on that machine; an empty group shows under
-  this computer), then **Not saved** and its other spaces. A machine with
+  chevron that folds the section), that machine's saved spaces and its own
+  groups (empty ones too), then **Not saved** and its other spaces. A machine with
   no spaces shows **New space there**.
 - A machine header's **+** opens the folder browser: that machine's
   folders from its home, a path box (Enter goes to the typed folder, `~`
   works), `..` to go up, and **Add <folder>**, which saves the folder on
   that machine and opens a space there (an already saved one opens
-  instead). **Save** in an open space's right-click menu saves it on its
+  instead); opened from a group's menu, the new space joins that group. **Save** in an open space's right-click menu saves it on its
   machine. Open in Finder is left out for spaces on other machines.
 - A group card has a title bar with a coloured dot, its name and a count.
   Click the title to fold or unfold it. Drag the title to reorder groups.
-  Right-click it: Add Folder(s) (adds the new spaces straight into the
-  group), Rename group, Change colour… (Teal, Orange, Blue, Purple,
+  Each group belongs to one machine. Right-click it: Add Folder(s) (adds
+  the new spaces straight into the group; on another machine's group, Add
+  Folder opens that machine's folder browser), Rename group, Change colour… (Teal, Orange, Blue, Purple,
   Green, Pink), Close all spaces… (when any are open; asks first, they
   stay saved), Delete group…. A new group gets the least-used colour.
 - Delete group asks: Move spaces out (they become ungrouped) or Delete
@@ -121,7 +122,8 @@ when nothing is open in them.
 - Right-click a saved space: Copy path, Open in Finder (Open in Files on Linux), Rename, Add to group… (Move to
   group… when grouped), Remove from group (when grouped), Close (when
   open: closes its tabs and keeps it saved, dimmed), Delete…. The group
-  picker lists Create new group… and the other groups. Delete asks first,
+  picker lists Create new group… (the new group belongs to the space's
+  machine) and the other groups on the space's machine. Delete asks first,
   removes it from the list and closes everything open in it.
 - A machine is down while `shared("machines.down")` lists it or its
   `machines()` layout is `unavailable`. While it is down, its spaces are left
@@ -147,7 +149,7 @@ when nothing is open in them.
 - Shift-click a space (saved or unsaved) to add it to the selection, or to
   take it out again; selected rows get an accent outline. A plain click
   clears the selection. With more than one selected, right-clicking any
-  space opens the bulk menu: Save N (unsaved ones), Move N to group…,
+  space opens the bulk menu: Save N (unsaved ones), Move N to group… (only when they are all on one machine),
   Remove from group, Close N… (asks first), Delete N… (saved ones, asks
   first). Each bulk action clears the selection.
 - Dialogs: Enter runs the main action, Esc cancels. Delete group has two

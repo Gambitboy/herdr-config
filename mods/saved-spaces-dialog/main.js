@@ -1,6 +1,6 @@
 // Dialogs for the saved-spaces sidebar. Opened with props
 // { kind: "delete", entry } | { kind: "close", space, name } | { kind: "rename", entry } |
-// { kind: "new-group", entries } | { kind: "rename-group", group } | { kind: "delete-group", group } |
+// { kind: "new-group", entries, machine } | { kind: "rename-group", group } | { kind: "delete-group", group } |
 // { kind: "bulk-close", spaces } | { kind: "bulk-delete", entries } |
 // { kind: "delete-tree", repo, path, branch, tabs }.
 // Enter runs the highlighted action (←/→ or Tab move it when there are two), Esc cancels.
@@ -103,7 +103,7 @@ export default class SavedSpacesDialog extends View {
         if (live(p.entry.space)) run("space.rename", { id: p.entry.space, name });
         break;
       case "new-group": {
-        const group = { id: newId("sg"), name, color: nextColor(), folded: false };
+        const group = { id: newId("sg"), name, color: nextColor(), folded: false, machine: p.machine ?? null };
         const ids = new Set(p.entries);
         setShared(GROUPS, [...groups(), group]);
         setShared(KEY, saved().map((e) => (ids.has(e.id) ? { ...e, group: group.id } : e)));

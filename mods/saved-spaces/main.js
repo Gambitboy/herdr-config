@@ -214,7 +214,7 @@ export default class Spaces extends View {
     const names = [null, ...[...new Set([...entries.map((e) => e.machine), ...rows.map((r) => r.w.machine)].filter(Boolean))].sort()];
     for (const m of names) {
       const here = entries.filter((e) => (e.machine ?? null) === m);
-      const list = [...here.filter((e) => !known.has(e.group)), ...gs.flatMap((g) => here.filter((e) => e.group === g.id))];
+      const list = [...here.filter((e) => !known.has(e.group)), ...gs.filter((g) => (g.machine ?? null) === m).flatMap((g) => here.filter((e) => e.group === g.id))];
       const e = list.find((e) => open.has(e.space));
       if (e) return e.space;
       const r = rows.find((r) => (r.w.machine ?? null) === m);
@@ -992,17 +992,16 @@ export default class Spaces extends View {
     // unsaved ones, in one list without group cards or the "Not saved" divider.
     const openOnly = Boolean(this.demo ? this.demo.openOnly : shared(OPEN_ONLY));
     const isOpen = (e) => sp.some((p) => p.id === e.space && (p.tabs ?? []).length);
-    // One machine's saved spaces: loose ones, then its group cards (a group shows the members on that machine;
-    // an empty group shows on this computer).
+    // One machine's saved spaces: loose ones, then its own group cards (each group belongs to one machine).
     const savedFor = (m) => {
       const here = entries.filter((e) => (e.machine ?? null) === m);
       const loose = here.filter((e) => !inGroup(e));
-      const flat = openOnly ? [...loose, ...gs.flatMap((g) => here.filter((e) => e.group === g.id))].filter(isOpen) : loose;
+      const mineGs = gs.filter((g) => (g.machine ?? null) === m);
+      const flat = openOnly ? [...loose, ...mineGs.flatMap((g) => here.filter((e) => e.group === g.id))].filter(isOpen) : loose;
       const rows = flat.map((e) => this.savedRow(e, entries.indexOf(e), t, ps, collapsed));
       let active = flat.findIndex(isActive);
-      for (const g of openOnly ? [] : gs) {
+      for (const g of openOnly ? [] : mineGs) {
         const members = here.filter((e) => e.group === g.id);
-        if (!members.length && (m !== null || entries.some((e) => e.group === g.id))) continue;
         const card = this.groupCard(g, members, t, ps, collapsed, entries);
         if (active < 0 && members.some(isActive)) {
           active = rows.length + (collapsed ? (g.folded ? 0 : 1 + members.findIndex(isActive)) : 0);
