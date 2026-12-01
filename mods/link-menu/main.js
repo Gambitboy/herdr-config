@@ -1,5 +1,5 @@
 // Menu for a Cmd-clicked file or folder path in a terminal, or a file or folder right-clicked in the Files panel.
-// Opened as a popup with props { path }.
+// Opened as a popup with props { path, machine } (machine: the machine a terminal's path is on, null for this computer).
 // ↑/↓ move, Enter runs, Esc closes.
 
 import { View, div, svg } from "gpui-kit";
@@ -10,7 +10,7 @@ const parent = (path) => path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/"
 
 // A folder opens in Finder or in a new tab of this space; a file opens in its app, in vim
 // in a new tab (closed when vim quits), or selected in its folder in Finder.
-const items = (path, folder) => [
+const items = (path, folder, machine) => machine ? remoteItems(path, folder, machine) : [
   ["Copy path", "files", (cx) => cx.write_to_clipboard(path)],
   ...(folder
     ? [
@@ -20,18 +20,26 @@ const items = (path, folder) => [
         ["Open in terminal", "terminal", () => run("tab.new", { folder: path })],
       ]
     : [
-        // The Files panel picks this up (saved-files) and shows the file in its viewer.
-        ["Open in viewer", "panel-right", () => {
-          setShared("files.open", { path, at: Date.now() });
-          run("layout.select", { stack: "panel-body", child: "files" });
-          run("layout.show", { id: "panel" });
-        }],
+        ["Open in viewer", "panel-right", () => openInViewer(path, null)],
         ["Open", "file-text", () => exec(window()?.platform === "linux" ? "xdg-open" : "open", [path])],
         ["Open in vim", "square-pen", () => run("tab.new", { folder: parent(path), argv: ["vim", path] })],
         window()?.platform === "linux"
           ? ["Open in Files", "folder", () => exec("xdg-open", [parent(path)])]
           : ["Open in Finder", "folder", () => exec("open", ["-R", path])],
       ]),
+];
+
+// The Files panel picks this up (saved-files) and shows the file in its viewer.
+function openInViewer(path, machine) {
+  setShared("files.open", { path, machine, at: Date.now() });
+  run("layout.select", { stack: "panel-body", child: "files" });
+  run("layout.show", { id: "panel" });
+}
+
+// A path on another machine: Copy path, and for a file Open in viewer.
+const remoteItems = (path, folder, machine) => [
+  ["Copy path", "files", (cx) => cx.write_to_clipboard(path)],
+  ...(folder ? [] : [["Open in viewer", "panel-right", () => openInViewer(path, machine)]]),
 ];
 
 export default class LinkMenu extends View {
@@ -46,7 +54,8 @@ export default class LinkMenu extends View {
     const path = props()?.path;
     if (typeof props()?.folder === "boolean") { this.folder = props().folder; return; }
     if (path) cx.spawn(async (cx) => {
-      this.folder = (await exec("test", ["-d", path])).code === 0;
+      const machine = props()?.machine;
+      this.folder = (await exec("test", ["-d", path], machine ? { on: machine } : undefined).catch(() => null))?.code === 0;
       cx.notify();
     });
   }
@@ -54,7 +63,7 @@ export default class LinkMenu extends View {
   // props.files (from the Files panel): no Open in terminal.
   // props.folder (from the Files panel): whether the path is a folder, without looking.
   list(p) {
-    const all = p.path ? items(p.path, this.folder) : [];
+    const all = p.path ? items(p.path, this.folder, p.machine ?? null) : [];
     return p.files ? all.filter(([label]) => label !== "Open in terminal") : all;
   }
 

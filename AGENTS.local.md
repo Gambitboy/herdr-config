@@ -378,15 +378,21 @@ panel with the file open in its viewer), Open (the
 system default app), Open in vim (a new tab in the current space running vim on
 it, in its folder; the tab closes when vim quits), Open in Finder (the
 file selected in its folder; on Linux, Open in Files opens its folder).
+A path in a terminal on another machine: Copy path, and for a file Open in
+viewer. Herdr gives no path for those, so `link.js` takes it from the clicked
+text (less `file://host`, punctuation and quotes around it, and a `:line`,
+`:line:column` or `#L…` end), relative
+to that terminal's folder, and passes `{ path, machine }`.
 
-- **Open in viewer:** sets `shared("files.open")` `{ path, at }` and shows
-  the panel's `files` block. `saved-files` opens the file within 500 ms,
+- **Open in viewer:** sets `shared("files.open")` `{ path, machine, at }`
+  and shows the panel's `files` block. `saved-files` opens the file within
+  500 ms while the panel shows that machine (it follows the focused pane),
   as a path from the panel's folder (`../` when it is outside it); with
   unsaved edits it asks "Discard unsaved changes?" first. Requests older
-  than 10 s when first seen are ignored. Files on this computer only.
+  than 10 s when first seen are ignored.
 - **Mod:** `mods/link-menu/`. `mod.json` claims every file link;
-  `link.js` opens the popup in `main.js`. Remote paths pass to Herdr's
-  default opener.
+  `link.js` opens the popup in `main.js`. A path it can't read passes to
+  Herdr's default opener.
 - **Layout:** listed in `link_handlers` in `layouts/saved-spaces.json`.
 
 ## Git graph

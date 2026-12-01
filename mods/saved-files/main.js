@@ -160,11 +160,12 @@ export default class Files extends View {
     });
   }
 
-  // shared("files.open") { path, at }: a local file the link menu's Open in viewer asked for. With unsaved edits it
-  // asks to discard first and opens once they are saved or discarded.
+  // shared("files.open") { path, machine, at }: a file the link menu's Open in viewer asked for, opened while the panel
+  // shows that machine (null: this computer). With unsaved edits it asks to discard first and opens once they are
+  // saved or discarded.
   openRequested(cx) {
     const want = shared("files.open");
-    if (this.demo || !want?.path || want.at <= (this.opened ?? 0) || !this.root || this.on) return;
+    if (this.demo || !want?.path || want.at <= (this.opened ?? 0) || !this.root || (want.machine ?? null) !== (this.on ?? null)) return;
     // An old request (from before this copy started, kept in shared.json) is not opened.
     if (want.at !== this.seen) { this.seen = want.at; if (Date.now() - want.at > 10000) { this.opened = want.at; return; } }
     if (this.dirty()) { if (!this.confirm) { this.confirm = true; cx.notify(); } return; }
