@@ -21,6 +21,7 @@ const items = (path, folder, machine) => machine ? remoteItems(path, folder, mac
       ]
     : [
         ["Open in viewer", "panel-right", () => openInViewer(path, null)],
+        ["Open in viewer in new tab", "panel-right", () => openInViewerTab(path, null)],
         ["Open", "file-text", () => exec(window()?.platform === "linux" ? "xdg-open" : "open", [path])],
         ["Open in vim", "square-pen", () => run("tab.new", { folder: parent(path), argv: ["vim", path] })],
         window()?.platform === "linux"
@@ -36,10 +37,15 @@ function openInViewer(path, machine) {
   run("layout.show", { id: "panel" });
 }
 
-// A path on another machine: Copy path, and for a file Open in viewer.
+// A tab of its own showing only this file in the Files panel's viewer (saved-files with props { file, machine }).
+function openInViewerTab(path, machine) {
+  run("tab.new", { name: path.split("/").pop(), mod: "saved-files", props: { file: path, machine } });
+}
+
+// A path on another machine: Copy path, and for a file Open in viewer and Open in viewer in new tab.
 const remoteItems = (path, folder, machine) => [
   ["Copy path", "files", (cx) => cx.write_to_clipboard(path)],
-  ...(folder ? [] : [["Open in viewer", "panel-right", () => openInViewer(path, machine)]]),
+  ...(folder ? [] : [["Open in viewer", "panel-right", () => openInViewer(path, machine)], ["Open in viewer in new tab", "panel-right", () => openInViewerTab(path, machine)]]),
 ];
 
 export default class LinkMenu extends View {

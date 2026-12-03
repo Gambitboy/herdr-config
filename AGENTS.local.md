@@ -429,7 +429,7 @@ folder.
   the whole width (its max is 6000); again restores its width. Closing the
   panel ends it.
 - **Right-click** a file on this computer: Copy path, Open in viewer, Open
-  (the system default app), Open in vim (a new tab) and Open in Finder (the
+  in viewer in new tab, Open (the system default app), Open in vim (a new tab) and Open in Finder (the
   file selected in its folder; Open in Files on Linux), as in the link menu.
   Right-click a folder: Copy path and Open in Finder (Open in Files on
   Linux). The menu is `link-menu` with props `{ path, files: true, folder }`.
@@ -475,12 +475,12 @@ A Markdown file as a tab of its own.
 Cmd-click a file or folder path in a terminal to open a menu. A folder:
 Copy path, Open in Finder (Open in Files on Linux), Open in terminal (a new tab in the current
 space, in that folder). A file: Copy path, Open in viewer (shows the Files
-panel with the file open in its viewer), Open (the
+panel with the file open in its viewer), Open in viewer in new tab, Open (the
 system default app), Open in vim (a new tab in the current space running vim on
 it, in its folder; the tab closes when vim quits), Open in Finder (the
 file selected in its folder; on Linux, Open in Files opens its folder).
 A path in a terminal on another machine: Copy path, and for a file Open in
-viewer. Herdr gives no path for those, so `link.js` takes it from the clicked
+viewer and Open in viewer in new tab. Herdr gives no path for those, so `link.js` takes it from the clicked
 text (less `file://host`, punctuation and quotes around it, and a `:line`,
 `:line:column` or `#L…` end), relative
 to that terminal's folder, and passes `{ path, machine }`.
@@ -491,6 +491,13 @@ to that terminal's folder, and passes `{ path, machine }`.
   as a path from the panel's folder (`../` when it is outside it); with
   unsaved edits it asks "Discard unsaved changes?" first. Requests older
   than 10 s when first seen are ignored.
+- **Open in viewer in new tab:** a new tab in the current space, named after
+  the file, whose only pane is `saved-files` with props `{ file, machine }`.
+  That copy shows the file in the viewer (Read, Edit, Inline, Split, pictures
+  and PDFs as in the panel), its tree is the file's folder instead of the
+  focused pane's, ← goes to that tree, it has no Full screen icon and it
+  ignores `shared("files.open")`. It names its pane after the file when it is
+  the only `saved-files` pane in the shown tab and the pane has no name.
 - **Mod:** `mods/link-menu/`. `mod.json` claims every file link;
   `link.js` opens the popup in `main.js`. A path it can't read passes to
   Herdr's default opener.

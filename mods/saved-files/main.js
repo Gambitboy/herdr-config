@@ -6,7 +6,7 @@
 // Cmd-F (Ctrl-F on Linux) finds in the open file. New file opens md-new for the folder shown.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Popover, Editor, EditorState, Input, InputState, Scrollbar, ScrollHandle, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, openOverlay, run, layout, shared } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, openOverlay, run, layout, shared, props } from "herdr";
 import { ICONS } from "./icons.js";
 import { PER_FOLDER, git, directory, lineCounts, allFiles, isMedia, prepareMedia } from "./fs.js";
 import { inlineRows, addedRows, splitRows } from "./diff.js";
@@ -64,7 +64,9 @@ function relative(root, abs) {
   return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/");
 }
 
-function location() {
+// props { file, machine }: a tab showing that one file; its folder is the tree's root instead of the focused pane's.
+function location(pin) {
+  if (pin) return { cwd: pin.cwd, on: pin.on, space: spaces().find(s => s.active)?.id };
   const space = spaces().find(s => s.active), f = focused();
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
@@ -125,6 +127,8 @@ function marked(text, marks, t) {
 
 export default class Files extends View {
   init(_props, cx) {
+    const p = props(), file = typeof p?.file === "string" ? p.file : null;
+    this.pin = file ? { cwd: file.slice(0, file.lastIndexOf("/")) || "/", on: p.machine ?? null } : null;
     this.saved = new Map();
     this.handle = cx.focus_handle();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {}; this.counts = {};
@@ -139,6 +143,7 @@ export default class Files extends View {
     this.modesW = {}; this.modesFolded = false; this.modesOpen = false;
     this.diffScroll = VirtualListScrollHandle.new();
     this.refresh(cx);
+    if (file) this.show(file.slice(file.lastIndexOf("/") + 1), cx);
     cx.timer.every(500, cx => this.refreshIfDue(cx));
   }
 
@@ -182,7 +187,7 @@ export default class Files extends View {
   // saved or discarded.
   openRequested(cx) {
     const want = shared("files.open");
-    if (!want?.path || want.at <= (this.opened ?? 0) || !this.root || (want.machine ?? null) !== (this.on ?? null)) return;
+    if (this.pin || !want?.path || want.at <= (this.opened ?? 0) || !this.root || (want.machine ?? null) !== (this.on ?? null)) return;
     // An old request (from before this copy started, kept in shared.json) is not opened.
     if (want.at !== this.seen) { this.seen = want.at; if (Date.now() - want.at > 10000) { this.opened = want.at; return; } }
     if (this.dirty()) { if (!this.confirm) { this.confirm = true; cx.notify(); } return; }
@@ -192,7 +197,7 @@ export default class Files extends View {
   }
 
   key() {
-    return JSON.stringify(location());
+    return JSON.stringify(location(this.pin));
   }
 
   current(context) {
@@ -209,7 +214,7 @@ export default class Files extends View {
   }
 
   refresh(cx) {
-    const { cwd, on } = location(), next = this.key();
+    const { cwd, on } = location(this.pin), next = this.key();
     const visiting = next !== this.context?.key;
     if (visiting && this.dirty()) return;
     if (visiting) {
@@ -352,7 +357,7 @@ export default class Files extends View {
           const media = await prepareMedia(full);
           if (this.file !== path || !this.current(context)) return;
           this.media = media;
-          if (!this.follow) this.follow = followFile(full, null, cx, () => shown("panel"), (cx) => this.reloadFromDisk(path, context, cx));
+          if (!this.follow) this.follow = followFile(full, null, cx, () => Boolean(this.pin) || shown("panel"), (cx) => this.reloadFromDisk(path, context, cx));
           return;
         }
         const text = this.marks[full] === "D" ? "" : await readTextFile(full, { on });
@@ -361,7 +366,7 @@ export default class Files extends View {
         if (text.includes("\0")) { this.fileError = "Binary file · no text preview"; return; }
         this.disk = text;
         this.text = text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) + "\n… (file truncated)" : text;
-        if (!this.follow) this.follow = followFile(full, on, cx, () => shown("panel"), (cx) => this.reloadFromDisk(path, context, cx));
+        if (!this.follow) this.follow = followFile(full, on, cx, () => Boolean(this.pin) || shown("panel"), (cx) => this.reloadFromDisk(path, context, cx));
         if (this.mode === "edit" && !this.canEdit()) this.mode = "read";
         if (this.mode === "edit") this.makeEditable(path);        if (this.mode === "read") { if (!isMarkdown(path)) this.makeEditor(path); }
         else await this.loadDiff(path, context);
@@ -550,7 +555,7 @@ export default class Files extends View {
 
   newFile() {
     if (!this.root) return;
-    openOverlay({ mod: "md-new", kind: "dialog", props: { folder: this.root, machine: this.on ?? null, space: location().space ?? null } });
+    openOverlay({ mod: "md-new", kind: "dialog", props: { folder: this.root, machine: this.on ?? null, space: location(this.pin).space ?? null } });
   }
 
   // The mode buttons fold into one menu button once the name would have under NAME_MIN px left,
@@ -602,7 +607,7 @@ export default class Files extends View {
   }
 
   openMenu(path, dir) {
-    const items = dir ? 2 : 5;
+    const items = dir ? 2 : 6;
     openOverlay({ mod: "link-menu", kind: "popup", width: 240, height: 55 + items * 31, props: { path: `${this.root}/${path}`, files: true, folder: Boolean(dir) } });
   }
 
@@ -699,7 +704,7 @@ export default class Files extends View {
   // Pictures fit the viewer's width: the panel's, or the work area's while it fills it.
   mediaView(t) {
     const { pages, more } = this.media;
-    const width = isFull()
+    const width = this.pin ? this.width_ ?? 600 : isFull()
       ? globalThis.window.viewport_size().width - (findNode(layout(), "sidebar")?.hidden ? 0 : findNode(layout(), "sidebar")?.size?.px ?? 268) - 16
       : findNode(layout(), "panel")?.size?.px ?? 368;
     const fit = Math.max(80, width - 28);
@@ -729,7 +734,18 @@ export default class Files extends View {
     return div().p(12).text_color(t.dim).child("Loading file…");
   }
 
+  // A file tab names its pane after the file when it is the only saved-files pane in the shown tab and has no name.
+  namePane() {
+    if (!this.pin || this.named) return;
+    const mine = panes().filter((p) => p.mod === "saved-files" && p.tab === focused()?.tab);
+    if (mine.length !== 1) return;
+    this.named = true;
+    const file = props().file;
+    if (!mine[0].name) run("pane.rename", { pane: mine[0].pane, name: file.slice(file.lastIndexOf("/") + 1) });
+  }
+
   render(cx) {
+    this.namePane();
     if (this.key() !== this.context?.key && !this.dirty()) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = theme(), full = isFull();
@@ -742,7 +758,7 @@ export default class Files extends View {
     if (this.find.shown) this.find.sync(this.findText());
     const button = (id, label, color, action) => div().id(id).px(8).py(2).rounded(5).cursor_pointer().bg(t.raised).text_color(color)
       .hover(s => s.bg(t.hover)).on_click((_e, cx) => action(cx)).child(label);
-    return v_flex().id("files").key_context("SavedFiles").track_focus(this.handle).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    return v_flex().id("files").key_context("SavedFiles").track_focus(this.handle).on_size_change((size, cx) => { this.width_ = size.width / (settings().zoom ?? 1); cx.notify(); }).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
         if (!this.file) return;
         if (e.keystroke === chord("s")) this.save(cx);
@@ -773,9 +789,9 @@ export default class Files extends View {
         .when(!this.file, el => el.child(div().id("files-new").size(24).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer().text_color(t.dim)
           .tooltip("New file").hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => this.newFile()).child(svg("mods/saved-files/file-plus.svg").size(13))))
-        .child(div().id("files-full").size(24).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer().text_color(t.dim)
+        .when(!this.pin, el => el.child(div().id("files-full").size(24).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer().text_color(t.dim)
           .tooltip(full ? "Exit full screen" : "Full screen").hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => this.toggleFull(cx)).child(svg(`mods/saved-files/${full ? "minimize" : "maximize"}.svg`).size(13))))
+          .on_click((_e, cx) => this.toggleFull(cx)).child(svg(`mods/saved-files/${full ? "minimize" : "maximize"}.svg`).size(13)))))
       .when(Boolean(this.file) && this.find.shown, el => el.child(this.find.bar(t, cx => this.closeFind(cx))))
       .when(Boolean(this.file) && (dirty || Boolean(this.saveError)), el => el.child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .when(dirty && !this.confirm, el => el.child(h_flex().flex_none().gap(5).items_center().text_color(t.working)

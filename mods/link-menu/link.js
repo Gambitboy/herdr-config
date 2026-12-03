@@ -16,6 +16,6 @@ export function handleLink({ link, source }) {
   const machine = link.path ? null : source.machine;
   const path = link.path ?? (machine ? remotePath(link, source) : null);
   if (!path) return "pass";
-  openOverlay({ mod: "link-menu", kind: "popup", width: 260, height: 210, props: { path, machine } });
+  openOverlay({ mod: "link-menu", kind: "popup", width: 260, height: 241, props: { path, machine } });
   return "handled";
 }
