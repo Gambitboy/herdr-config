@@ -48,9 +48,6 @@ export default class LinkMenu extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.folder = false;
-    // props().demo: a sample { folder } for the Features page's screenshots: whether the path is a folder, without looking.
-    const demo = props()?.demo;
-    if (demo) { this.folder = Boolean(demo.folder); return; }
     const path = props()?.path;
     if (typeof props()?.folder === "boolean") { this.folder = props().folder; return; }
     if (path) cx.spawn(async (cx) => {

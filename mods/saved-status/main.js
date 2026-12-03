@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, openOverlay, shared, setShared, exec, layout, props } from "herdr";
+import { spaces, panes, agents, theme, run, window, keys, openOverlay, shared, setShared, exec } from "herdr";
 import { linked } from "./linked.js";
 import { load } from "./load.js";
 import { usage, accountOf } from "./usage.js";
@@ -15,13 +15,6 @@ export default class WorkspaceStatus extends View {
     this.phones = null;
     this.load = null;
     this.ticks = {};
-    // props().demo: sample { phones, load, ports, branch, agents, needs, awake: { mode, active }, usage: { accounts, shown } } for the
-    // Features page's screenshots. A sample bar shows only that and polls nothing (no caffeinate, no fetch).
-    this.demo = props()?.demo ?? null;
-    if (this.demo) {
-      Object.assign(this, { phones: this.demo.phones, load: this.demo.load, ports: this.demo.ports, shownAccount: this.demo.usage?.shown });
-      return;
-    }
     const poll = async (cx) => {
       const [n, l] = await Promise.all([linked(), load(this.ticks)]);
       if (n !== this.phones) { this.phones = n; setShared("connect.phones", n); }
@@ -76,8 +69,8 @@ export default class WorkspaceStatus extends View {
 
   // Keep awake: its mode, and a dot that is green while the Mac is being kept awake.
   awakeButton(t) {
-    const mode = this.demo?.awake?.mode ?? shared("awake.mode") ?? "off";
-    const active = this.demo ? this.demo.awake?.active : shared("awake.active");
+    const mode = shared("awake.mode") ?? "off";
+    const active = shared("awake.active");
     return h_flex().id("awake").gap(6).items_center().text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.muted))
       .on_click(() => openOverlay({ mod: "awake", kind: "popup", width: 260, height: 196 }))
       .child(svg("mods/awake/coffee.svg").size(13))
@@ -87,10 +80,10 @@ export default class WorkspaceStatus extends View {
 
   // 5h % | resets in | Wk % | resets in, for one account; the 5h part hides once the week is used up.
   usageButton(t) {
-    const all = this.demo?.usage?.accounts ?? shared("usage.accounts") ?? {};
+    const all = shared("usage.accounts") ?? {};
     const first = Object.keys(all)[0];
     const alias = this.shownAccount ?? first;
-    const setup = !this.demo && shared("usage.setup");
+    const setup = shared("usage.setup");
     const a = all[alias];
     const left = (at) => {
       const m = Math.max(0, Math.round((at - Date.now()) / 60000));
@@ -111,20 +104,6 @@ export default class WorkspaceStatus extends View {
       .when(Boolean(a?.week), (el) => el.children(part("Wk", a.week)));
   }
 
-  // Toggles the Features page in place of the terminals (the layout's `features` and `main` blocks).
-  featuresButton(t) {
-    const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean));
-    const shown = () => { const n = find(layout(), "features"); return Boolean(n) && !n.hidden; };
-    return div().id("features").text_color(shown() ? t.foreground : t.dim).cursor_pointer().hover((s) => s.text_color(t.muted))
-      .on_click((_e, cx) => {
-        const open = shown();
-        run(open ? "layout.hide" : "layout.show", { id: "features" });
-        run(open ? "layout.show" : "layout.hide", { id: "main" });
-        cx.notify();
-      })
-      .child(svg("mods/workspace-chrome/layers.svg").size(13));
-  }
-
   // The palette key as actually bound, not a hardcoded one; without a
   // binding the hint stays useful ("commands") instead of lying.
   hint(t) {
@@ -141,10 +120,9 @@ export default class WorkspaceStatus extends View {
     const pct = (v) => (v == null ? "–" : `${Math.round(v)}%`);
     // Amber from 70%, red from 90%.
     const heat = (v) => (v >= 90 ? t.ansi1 : v >= 70 ? t.ansi3 : t.foreground);
-    const d = this.demo;
-    const space = d ? { machine: null, branch: d.branch } : spaces().find(s => s.active);
-    const count = d ? d.agents : agents().length;
-    const needs = d ? d.needs : agents().filter(a => a.status === "blocked").length;
+    const space = spaces().find(s => s.active);
+    const count = agents().length;
+    const needs = agents().filter(a => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/workspace-chrome/${icon}.svg`).size(13)).child(text);
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
@@ -171,7 +149,6 @@ export default class WorkspaceStatus extends View {
       .child(div().id("hotkeys").text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.muted))
         .on_click(() => openOverlay({ mod: "hotkeys", kind: "popup", width: 600, height: 400 })).child("Hotkeys"))
       .child(div().w(1).h(12).bg(t.border))
-      .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)))
-      .child(this.featuresButton(t));
+      .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
   }
 }

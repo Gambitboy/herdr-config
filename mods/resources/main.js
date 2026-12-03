@@ -105,11 +105,6 @@ export default class Resources extends View {
     this.remote = {};
     this.busy = new Set(); // machines being read now
     this.cores = 0;
-    // props().demo: a sample for the Features page's screenshots, drawn instead of live data: { spaces, panes,
-    // saved, groups, colors, use: { terminals: { address: { cpu, kb } }, herdr: { cpu, kb } }, mac: { cpu, used, total },
-    // remote: { [machine]: { use, load } } }. A sample copy polls nothing.
-    this.demo = props()?.demo ?? null;
-    if (this.demo) { this.use = this.demo.use; this.remote = this.demo.remote ?? {}; return; }
     this.tick(cx);
     cx.timer.every(2000, (cx) => this.tick(cx));
   }
@@ -175,13 +170,12 @@ export default class Resources extends View {
   render() {
     const t = theme();
     const use = this.use;
-    const d = this.demo;
-    const mac = d ? d.mac : shared("resources.mac");
-    const ps = d ? d.panes ?? [] : panes();
-    const colors = (d ? d.colors : shared("space.colors")) ?? {};
-    const live = d ? d.spaces ?? [] : spaces();
-    const saved = (d ? d.saved : shared("saved.spaces")) ?? [];
-    const groups = (d ? d.groups : shared("saved.groups")) ?? [];
+    const mac = shared("resources.mac");
+    const ps = panes();
+    const colors = shared("space.colors") ?? {};
+    const live = spaces();
+    const saved = shared("saved.spaces") ?? [];
+    const groups = shared("saved.groups") ?? [];
 
     // A tab's use, and whether an agent runs in it.
     const tabUse = (tab) => {
@@ -228,7 +222,7 @@ export default class Resources extends View {
 
     // Per machine: its saved spaces (loose, then its groups), its unsaved ones, and its herdr processes. With another
     // machine connected, each machine gets a header with its whole CPU and memory.
-    const others = d ? Object.keys(this.remote) : remotes();
+    const others = remotes();
     const section = (m) => {
       const on = (x) => (x.machine ?? null) === m;
       const mine = saved.filter(on);

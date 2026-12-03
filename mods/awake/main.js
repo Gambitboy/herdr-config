@@ -15,9 +15,7 @@ export default class Awake extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.handle.focus();
-    // props().demo: a sample { mode, active } for the Features page's screenshots.
-    this.demo = props()?.demo ?? null;
-    this.at = Math.max(0, MODES.findIndex(([id]) => id === (this.demo?.mode ?? shared("awake.mode") ?? "off")));
+    this.at = Math.max(0, MODES.findIndex(([id]) => id === (shared("awake.mode") ?? "off")));
   }
 
   pick(i) {
@@ -27,7 +25,7 @@ export default class Awake extends View {
 
   render() {
     const t = theme();
-    const mode = this.demo?.mode ?? shared("awake.mode") ?? "off";
+    const mode = shared("awake.mode") ?? "off";
     const name = MODES.find(([id]) => id === mode)?.[1] ?? "Off";
     return v_flex().id("awake").track_focus(this.handle).size_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
@@ -40,7 +38,7 @@ export default class Awake extends View {
       })
       .child(h_flex().px(8).h(28).items_center().text_size(11.5)
         .child(div().flex_1().font_semibold().text_color(t.foreground).child("Keep computer awake"))
-        .child(div().text_color(t.dim).child(`${name}${(this.demo ? this.demo.active : shared("awake.active")) ? " · Active" : ""}`)))
+        .child(div().text_color(t.dim).child(`${name}${shared("awake.active") ? " · Active" : ""}`)))
       .children(MODES.map(([id, label, detail], i) => h_flex().id(`mode-${id}`).px(8).py(6).gap(10).rounded(7).items_start()
         .when(i === this.at, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).cursor_pointer()
         .on_click(() => this.pick(i))

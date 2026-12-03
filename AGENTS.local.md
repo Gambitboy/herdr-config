@@ -14,7 +14,9 @@ when nothing is open in them.
 
 - **Layout:** `layouts/saved-spaces.json`, a clone of `main` whose `spaces`
   block uses the `saved-spaces` mod, with the clones below in place of
-  `tabs`, `menu` and `workspace-status`.
+  `tabs`, `menu`, `workspace-status` and the sidebar footer's
+  `workspace-chrome`. Its `panel-body` holds the `files` and `graph`
+  blocks.
 - **Keys:** `keys.json` is per computer. `keys.macos.json` and
   `keys.linux.json` are the tracked copies: copy the one for the computer to
   `keys.json`, and copy edits back. macOS uses Cmd; Linux keeps off Super
@@ -27,18 +29,33 @@ when nothing is open in them.
     groups, tabs, worktrees), the group picker and the colour picker.
   - `mods/saved-tabs/`: the tab bar, a clone of `tabs`. Its + opens
     `saved-new-menu`, its right-click opens `saved-menu`; it runs the key
-    command `saved-tabs.new-tab`.
-  - `mods/saved-new-menu/`: the tab bar's + menu, a clone of `new-menu`.
+    command `saved-tabs.new-tab`. Its panel buttons are Files and Graph.
+  - `mods/saved-new-menu/`: the tab bar's + menu, a clone of `new-menu`:
+    Terminal, Markdown File (opens `md-new` for the shown space's folder,
+    see Markdown files), Start an agent (less the agents switched off in
+    Harnesses; the heading hides when none is left), New space, New
+    worktree…, Open worktree….
   - `mods/saved-menu/`: tab and terminal right-click menu, a clone of
     `menu` (the layout's `terminal_menu`).
   - `mods/saved-picker/`: Cmd-P picker, a clone of `picker`.
   - `mods/saved-status/`: the status bar, a clone of `workspace-status`,
-    with a Hotkeys button left of the commands hint, the Connect, CPU · Mem and Usage buttons, the Keep awake and Ports buttons, and the Features icon right of the commands hint.
+    with a Hotkeys button left of the commands hint, the Connect, CPU · Mem and Usage buttons, and the Keep awake and Ports buttons.
   - `mods/saved-spaces-dialog/`: the Delete, Close, Rename, New group,
     Rename group, Delete group and Delete worktree dialogs.
   - `mods/saved-folders/`: the folder browser a machine header's **+**
     opens (props `{ machine }`).
-  - `mods/saved-agents/`: the Agents list, a clone of `agents`.
+  - `mods/saved-agents/`: the Agents list, a clone of `agents`. Its
+    block (`agents`) is as tall as its rows, up to a third of the
+    `sidebar-lists` column it shares with the spaces list; past that it
+    scrolls. It sets its height with `layout.resize` and a weight, so its
+    share holds when the window resizes.
+  - `mods/saved-chrome/`: the sidebar footer, a clone of
+    `workspace-chrome` (the `sidebar-footer` block, props `{ footer: true }`):
+    Settings (with an accent dot while an app update is ready) and Add
+    machine (`machine-add`); on the rail, their icons with tooltips.
+    Settings opens `saved-settings-menu`.
+  - `mods/saved-settings-menu/`: the Settings menu (popup, 200×72):
+    Herdr settings… (`app.settings`) and Harnesses… (see Harnesses).
 - **Data:** `shared("saved.spaces")`, stored in `shared.json`:
   `[{ id, name, folder, machine, space, opening, openAt, group }]`. `machine`
   is the machine the space opens on, null or absent for this computer. `space` is the id of the live
@@ -102,10 +119,19 @@ when nothing is open in them.
   branch where its terminal is now, as a bordered tag cut to 10 characters),
   and its agent status as the Agents list draws it (spinner, ring, dot,
   Needs you); click a tab to show it. Hovering a cut branch shows it whole:
-  in the tag when the full name fits the row (estimated at about 6.3px a
-  character from the sidebar width), else in a tooltip.
+  the tag widens to the full name when it fits beside the rest of the row,
+  else a row slides open under the row with the full name (height and
+  opacity). Both take 120 ms; there is no tooltip. Two hidden copies of the
+  tag's text report its cut and full widths once drawn; until then they are
+  estimated at about 6.3px a character.
   Right-click a tab: Copy path (its terminal's current folder), Copy
   branch (when it has one), Open in Finder (Open in Files on Linux). Which rows are unfolded is not saved.
+- After its name, a space row shows its repo when the name doesn't say it,
+  its branch as the same bordered tag as tabs (cut to 10 characters and
+  hovered as on tabs; left out when it is master or main, when the name says
+  it, or with 2 or more tabs), and commits ahead (↑) and behind (↓).
+- An open space with one tab shows that tab's agent status at the right of
+  its row, as the Agents list draws it.
 - A saved space (open or dimmed) in a git repo with other worktrees (from
   `git worktree list`, less its saved folder and missing ones)
   shows their count and a branch icon, left of the tab count. Click it to
@@ -171,6 +197,23 @@ Tabs and Panes; Spaces, Agents and App. Keys are read live from
   `terminal.copy` and Ctrl-Shift-V to `terminal.paste`. On Omarchy, Hyprland
   takes Super+C and Super+V and sends those two chords to windows tagged
   `terminal`; `~/.config/hypr/hyprland.lua` gives `herdr-app` that tag.
+
+## Harnesses
+
+The sidebar footer's **Settings** opens a menu: Herdr settings… (Herdr's
+settings window) and Harnesses…. Harnesses… opens a popup (320 wide, as tall
+as its list up to 480) titled Harnesses, "Agents offered in the + menu": a
+row per agent `knownAgents()` lists on this computer, each with its icon,
+its name (dim, with "not installed", when it isn't installed) and a switch,
+on by default. Switching one off leaves it out of the tab bar's + menu
+(`saved-new-menu`). Esc closes.
+
+- **Mods:** `mods/saved-chrome/` (the footer), `mods/saved-settings-menu/`
+  (the menu), `mods/harnesses/` (the popup).
+- **Data:** `shared("harnesses.off")`: the program keys of the agents
+  switched off (`["codex"]`). `shared("new-menu.agents")`:
+  `{ <machine or "">: knownAgents() }`, the last list each machine gave,
+  shown while `saved-new-menu` and `harnesses` check again.
 
 ## Keep awake
 
@@ -344,7 +387,12 @@ folder.
   It opens in Read: code syntax highlighted, Markdown rendered. Edit makes it
   editable (Markdown with soft wrap); a file on another machine has no Edit.
   A changed file also has Inline and Split: its changes against HEAD over the
-  whole file, one column or old and new side by side.
+  whole file, one column or old and new side by side. The title bar shows the
+  file's name, its folder (hidden whole when it can't fit beside the name),
+  its changes, the modes and full screen. When the modes would leave the name
+  under 32 px, they fold into one button showing the current mode and a
+  chevron; clicking it lists the modes in a menu below it (Esc or a click
+  outside closes it). Full screen stays visible down to the panel's 280 px.
 - **Editing:** edits carry between Read and Edit until saved. While the text
   differs from the file, a strip under the bar shows Unsaved · ⌘S (Ctrl+S on
   Linux). Cmd-S (Ctrl-S on Linux) saves; saving refuses when the file changed
@@ -353,21 +401,74 @@ folder.
   asks "Discard unsaved changes?" with Cancel and Discard, and the panel
   stays on the file when focus moves to another folder. Images (PNG, JPEG, GIF, WebP, BMP, SVG, ICO;
   HEIC, TIFF and AVIF converted with `sips`) and PDFs (the first 50 pages
-  through `pdftoppm`) fit the panel's width, from copies in `.cache/`. The
-  open file reloads when its changes do. Pictures show for files on this
-  computer only.
+  through `pdftoppm`) fit the panel's width, from copies in `.cache/`.
+  Pictures show for files on this computer only.
+- **Reload:** the open file reloads when it changes on disk and has no
+  unsaved edits; Read, Edit, Inline and Split show the new text in place,
+  keeping their scroll and the find bar. A picture or PDF is converted
+  again when it changes on disk. A file deleted while open shows "This file
+  is no longer available", unsaved edits or not (the edits are dropped), and
+  loads from disk if it comes back. On this computer `watchFolder`
+  reports the change; on another machine the file's `cksum` is checked
+  every 3 s while the panel shows and the window is visible
+  (`followFile` in `doc.js`). A commit redraws Inline and Split.
+- **Find:** Cmd-F (Ctrl-F on Linux) with a file open shows a find bar under
+  the title bar: the field, "N of M" (or No matches), previous, next and
+  close. Matches are case-insensitive. Enter and Shift-Enter step through
+  them; Esc closes it. Read selects the current match in code, and paints
+  the matches in rendered Markdown (the current one solid) and scrolls to
+  it; Edit selects it; Inline and Split paint the matches on the diff lines
+  and scroll to the current one. The query stays when the mode changes.
+- **New file:** the file-plus icon in the tree's title bar (left of full
+  screen) opens `md-new` (see Markdown files) for the
+  panel's folder, on its machine, in the shown space.
+- **doc.js:** find, rendered Markdown, saving and following a file, shared
+  with `md-tab`. `mods/saved-files/doc.js` and `mods/md-tab/doc.js` are
+  kept identical: Herdr loads a mod's modules only from its own folder.
 - **Full screen:** the icon at the top right hides `main` and gives `panel`
   the whole width (its max is 6000); again restores its width. Closing the
-  panel or opening the Features page ends it.
+  panel ends it.
 - **Right-click** a file on this computer: Copy path, Open in viewer, Open
   (the system default app), Open in vim (a new tab) and Open in Finder (the
   file selected in its folder; Open in Files on Linux), as in the link menu.
   Right-click a folder: Copy path and Open in Finder (Open in Files on
   Linux). The menu is `link-menu` with props `{ path, files: true, folder }`.
-- `props().demo { root, open?, file?, mode?, query?, width?, edited?, confirm? }`
-  shows a folder without following focus, for screenshots: `open` lists
-  folders shown unfolded, `edited` is the editor's text, `confirm` shows the
-  discard question. A demo copy never saves.
+
+## Markdown files
+
+A Markdown file as a tab of its own.
+
+- **New:** + in the tab bar > Markdown File (under Terminal; the shown
+  space's folder) or the Files tree's New file icon (the panel's folder)
+  opens the New Markdown file dialog: the folder (`~` for home on this
+  computer), a name field with `.md` after it until the name ends in
+  `.md`, and Cancel and Create. Folders in the name (`notes/kickoff`)
+  are created. A name that is an existing file opens that file unchanged;
+  one that is a folder is refused, the error shown under the field. Create
+  opens the file as a new tab named after it, in that space. Enter creates,
+  Esc cancels.
+- **The tab:** a title bar with the Markdown icon, the file's name, its
+  folder and Read / Edit. The pane's header shows the file's name: an
+  `md-tab` names its own pane after the file when it is the only `md-tab`
+  pane in its tab and the pane has no name. In a tab with two or more
+  `md-tab` panes, a click in one names its pane after its file when the
+  pane has no name. It opens in Read (rendered Markdown); an empty
+  file opens in Edit (Markdown with soft wrap). Edits carry between Read and
+  Edit until saved. While the text differs from the file, a strip under the
+  bar shows Unsaved · ⌘S (Ctrl+S on Linux); Cmd-S (Ctrl-S on Linux) saves,
+  and refuses when the file changed on disk since it was read, saying so in
+  the strip. Cmd-F (Ctrl-F on Linux) shows the Files panel's find bar.
+  Without unsaved edits, the tab reloads when the file changes on disk
+  (`watchFolder` on this computer; on another machine its `cksum`, every
+  3 s while an `md-tab` pane is in the shown tab). A file deleted while
+  open shows "This file is no longer available", unsaved edits or not (the
+  edits are dropped), and loads from disk if it comes back.
+- **Other machines:** the file is read there and saved by a shell there,
+  which replaces it only while its `cksum` matches the text that was read.
+- **Mods:** `mods/md-new/` (dialog, props `{ folder, machine, space }`:
+  the folder the file goes in, its machine, null for this computer, and
+  the space to open it in, null for the shown one) and `mods/md-tab/`
+  (props `{ file, machine }`), with `doc.js` shared with `saved-files`.
 
 ## Link menu
 
@@ -402,57 +503,11 @@ published). A commit graph of the focused terminal's repository, or a list of
 the repositories in the focused folder. It runs `git`, `find` and `env` in
 those folders, and at most once a day asks GitHub's public API for the mod's
 latest release (`CHECK` in `update.js` turns that off). The tab bar's
-**Graph** button, right of Changes, opens it in the side panel: it is the
+**Graph** button, right of Files, opens it in the side panel: it is the
 `graph` block in `panel-body` of `layouts/saved-spaces.json`, and
 `saved-tabs` shows its button only while a terminal in the shown space is
 in a git repository (hiding the panel if Graph was open). Open it as a pane:
 `pane.split {direction: "right", mod: "git-graph", props: {folder}}`.
-
-## Features
-
-A page of every feature in this file, with screenshots of each in several
-states. The status bar's **Features** icon (layers, right of the commands
-hint) toggles it: it shows the `features` block in `work-body` of
-`layouts/saved-spaces.json` (hidden by default) in place of `main`, the
-terminals. The × in its corner puts the terminals back. A list of features on
-the left; the picked one on the right: what it does, how to open it, its keys,
-and its screenshots with captions, each at its own size up to 520 px high.
-
-- **Mod:** `mods/features/`. `features.js` holds each feature's text;
-  `shots.js` and `shots.json` list the screenshots in `shots/`.
-- **Screenshots:** `python3 mods/features/shots.py` (with the Herdr window
-  open; `--only <feature id>` retakes one feature's; it needs `ffmpeg` or
-  Pillow, and runs on Linux and macOS). For each shot it splits a pane with
-  `mods/stage/`, which opens a mod as a centred dialog with the props given,
-  saves the window (`herdr-app shot`), crops the dialog out and closes the
-  dialog and the pane. It measures the display scale first from an empty
-  dialog of known width. Status bar shots crop a sample status bar.
-- **Mock data only:** every shot shows one made-up world defined at the top
-  of `shots.py` (spaces such as `acme-web` and `weather-api` under
-  `/home/you`, groups Work and Side projects, made-up processes, accounts
-  and machine details), never the person's own. A mod given `props().demo`
-  draws that instead of live data, polls nothing and writes no shared state:
-  - `saved-spaces`: `{ spaces, panes, saved, groups, colors, git: { folder:
-    { name, branch, ahead, behind, trees } }, tabsOpen, treesOpen,
-    selection, hover, openOnly }`, the whole sidebar.
-  - `resources`: `{ spaces, panes, saved, groups, colors, use: { terminals,
-    herdr }, mac, remote: { <machine>: { use, load } } }`.
-  - `ports`: `{ procs: [{ pid, path, addrs, space, tab, color }], favorites,
-    search, range, udp, onlyFavorites, addresses, sort, desc, open, ending }`.
-  - `saved-status`: `{ phones, load, ports, branch, agents, needs, awake,
-    usage }`; `usage`: `{ accounts, shown }`; `connect`: `{ phones, machine,
-    wifi, tailscale, user, port }`; `awake`: `{ mode, active }`;
-    `saved-spaces-menu`: `{ homeSaved }`; `link-menu`: `{ folder }` (whether
-    the path is a folder, without looking).
-- **Files shots:** the script builds a made-up project at
-  `/tmp/herdr-shots-files/acme-web` (rebuilt each run): a committed
-  storefront with `src/login.ts` changed, `src/chart.ts` added and made-up
-  edit times. The `saved-files` shots show it through `props().demo`.
-- **Graph shots:** the script builds a throwaway repo with made-up commits,
-  authors and branches at `/tmp/herdr-shots-repo/acme-web` (rebuilt each
-  run). The commit graph shot opens `git-graph` on it; the Graph button shot
-  opens a space there for a moment, crops the tab bar's right end, closes
-  that space and shows the one that was shown.
 
 ## Sync
 

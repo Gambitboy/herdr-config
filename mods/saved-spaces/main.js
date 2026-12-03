@@ -1,12 +1,12 @@
 // Workspace spaces: saved spaces first (folders kept in shared("saved.spaces"),
 // listed even with nothing open), then the rest under "Not saved". Stable colored
 // avatars, worktrees under their checkout, grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
-// switch, right-click for its menu, drag to reorder.
+// its first terminal is in now, only where unusual: branch, ahead/behind. A space with one tab shows that tab's agent
+// status; with more, its tabs do. Click to switch, right-click for its menu, drag to reorder.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, props } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, settings } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -123,6 +123,9 @@ export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
 }
 
+// The room an agent status takes on a row, with its gap: "Needs you", or a 7-12px glyph.
+const statusRoom = (st) => (st === "blocked" ? 62 : st ? 14 + 8 : 0);
+
 export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
@@ -137,21 +140,9 @@ export default class Spaces extends View {
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
     this.watching = new Map(); // local repos' pending folder watches
-    // props().demo: a whole sample sidebar for the Features page's screenshots, drawn instead of live data:
-    // { spaces, panes, saved, groups, colors, git: { folder: { name, branch, ahead, behind, trees } },
-    //   tabsOpen, treesOpen (entry ids), selection (keys), hover (an unfolded tab's index), openOnly }.
-    // A sample copy polls nothing and writes no shared state.
-    this.demo = props()?.demo ?? null;
-    const d = this.demo;
-    this.src = d
-      ? { spaces: () => d.spaces ?? [], panes: () => d.panes ?? [], saved: () => d.saved ?? [], groups: () => d.groups ?? [], colors: () => d.colors ?? {} }
-      : { spaces: usable, panes, saved, groups, colors: () => shared("space.colors") ?? {} };
-    if (d) for (const [folder, g] of Object.entries(d.git ?? {})) {
-      this.git[JSON.stringify([null, folder])] = { ahead: 0, behind: 0, trees: [], linked: false, repo: JSON.stringify([null, `${folder}/.git`]), ...g };
-    }
     // Spaces made while this runs wait (at most a moment) for their git, so a
     // worktree appears under its repo instead of jumping there.
-    this.shown = new Set(this.src.spaces().map((s) => s.id));
+    this.shown = new Set(usable().map((s) => s.id));
     this.before = new Set(this.shown);
     this.born = {};
     this.pressed = null;
@@ -162,8 +153,8 @@ export default class Spaces extends View {
     this.overGroup = null;
     this.tabsOpen = new Set(); // saved entry ids whose tab list is unfolded
     this.treesOpen = new Set(); // saved entry ids whose worktree list is unfolded (never both lists at once)
-    if (this.demo) { this.tabsOpen = new Set(this.demo.tabsOpen ?? []); this.treesOpen = new Set(this.demo.treesOpen ?? []); }
-    this.branchHover = null; // the tab or worktree whose branch tag the pointer is over
+    this.branchHover = null; // the space, tab or worktree whose branch tag the pointer is over
+    this.tagWidth = {}; // branch -> { cut, full }: its text's measured width, cut to 10 characters and whole
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
@@ -173,7 +164,6 @@ export default class Spaces extends View {
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
-    if (this.demo) return;
     this.refreshMachines(cx);
     cx.timer.every(5000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -446,13 +436,13 @@ export default class Spaces extends View {
   }
 
   savedRow(e, n, t, ps, collapsed) {
-    const s = this.src.spaces().find((x) => x.id === e.space);
+    const s = usable().find((x) => x.id === e.space);
     const on = Boolean(s?.active);
     const fill = this.fill(e.id, t);
     const g = s ? (this.git[where(s, ps)] ?? null) : null;
     // Its repo's worktrees other than its own folder, wherever its terminal is now.
     const trees = ((s ? g : this.git[savedWhere(e)])?.trees ?? []).filter((x) => x.path !== e.folder);
-    const from = this.src.saved().findIndex((x) => x.id === this.pressedSaved);
+    const from = saved().findIndex((x) => x.id === this.pressedSaved);
     const avatar = h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(e.name));
     const el = (collapsed ? h_flex().w(RAIL_CELL).h(26).rounded(6).justify_center() : v_flex().px(8).h(rowHeight({})).justify_center().rounded(8))
       .relative()
@@ -508,25 +498,35 @@ export default class Spaces extends View {
       })
       .on_mouse_down("right", () => (selected().size > 1 ? bulkMenu() : openOverlay({ mod: "saved-spaces-menu", kind: "popup", width: 200, height: 270, props: { kind: "saved", entry: e } })));
     if (collapsed) return railCell(el.child(avatar));
+    const tabs = s?.tabs ?? [];
+    const status = tabs.length === 1 ? tabs[0].status : null;
+    const inCard = groups().some((x) => x.id === e.group);
+    const { tail, tip } = g ? this.gitTail(g, null, e.name, t, tabs.length > 1, `saved-${e.id}`, { trees: trees.length, status, inCard }) : { tail: div().flex_1(), tip: null };
     const row = el.child(h_flex().gap(9).items_center()
       .child(avatar)
       .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(e.name))
-      .child(g ? this.gitTail(g, null, e.name, t, (s?.tabs ?? []).length > 1) : div().flex_1())
+      .child(tail)
       .when(trees.length > 0, (el) => el.child(this.treeCount(e.id, trees, t)))
-      .when((s?.tabs ?? []).length > 1, (el) => el.child(this.tabCount(e.id, s, t))));
-    const inCard = this.src.groups().some((x) => x.id === e.group);
-    return this.withTrees(this.withTabs(row, e.id, s, t, ps, inCard), e, s, trees, t, ps, inCard);
+      .when(tabs.length > 1, (el) => el.child(this.tabCount(e.id, s, t)))
+      .when(Boolean(status), (el) => el.child(this.status(status, t))));
+    const head = tip ? v_flex().flex_none().child(row).child(tip) : row;
+    return this.withTrees(this.withTabs(head, e.id, s, t, ps, inCard), e, s, trees, t, ps, inCard);
   }
 
-  picked(key) { return this.demo ? (this.demo.selection ?? []).includes(key) : selected().has(key); }
+  picked(key) { return selected().has(key); }
 
-  // Whether `branch` fits its row whole. What the tag may cover: the row less sidebar and card padding,
-  // indent, icon, a few letters of the title, the status this tab shows, and the gaps between them.
-  fits(branch, status_, inCard) {
-    const sidebar = find(layout(), "sidebar")?.size?.px ?? 0;
-    const status = status_ === "blocked" ? 62 : status_ ? 14 + 8 : 0;
-    const room = sidebar - 20 - (inCard ? 10 : 0) - 35 - (14 + 8) - 24 - 8 - status - 8;
-    return branch.length * 6.3 + 12 <= room;
+  // What a tab or worktree row gives everything but its branch tag: sidebar and card padding, indent,
+  // icon, a few letters of the title, the status it shows, and the gaps between them.
+  subRowTaken(inCard, status) {
+    return 20 + (inCard ? 10 : 0) + 35 + (14 + 8) + 24 + 8 + statusRoom(status) + 8;
+  }
+
+  // What a space row gives everything but its branch tag: padding, avatar (or a worktree's indent and icon),
+  // its whole name (about 7.2px a character), repo, ahead/behind, worktree count and status.
+  spaceRowTaken(name, repo, g, trees, status, inCard, tree) {
+    const counts = [g.ahead, g.behind].filter((n) => n > 0).reduce((sum, n) => sum + 5 + (String(n).length + 1) * 6.5, 0);
+    return 20 + (inCard ? 10 : 0) + 16 + (tree ? 22 + 13 + 9 : 18 + 9) + name.length * 7.2 + 9 + (repo ? repo.length * 6.8 + 5 : 0) + counts
+      + (trees ? 9 + 25 + String(trees).length * 6.5 : 0) + statusRoom(status);
   }
 
   // A space with 2+ tabs: its tab count on the row; clicking it unfolds the tabs under the row.
@@ -549,13 +549,12 @@ export default class Spaces extends View {
     const tabs = s?.tabs ?? [];
     if (tabs.length < 2 || !this.tabsOpen.has(key)) return row;
     return v_flex().flex_none().gap(4).child(row).children(tabs.map((tab, i) => {
-      if (this.demo?.hover === i) this.branchHover = tab.id;
       const lit = s.active && tab.active;
       const lead = ps.find((p) => p.tab === tab.id && p.program?.agent) ?? ps.find((p) => p.tab === tab.id);
       const program = lead?.program;
       const branch = lead?.branch;
       const status = tab.status;
-      const tip = this.demo?.hover === i && branch?.length > 10 && !this.fits(branch, status, inCard);
+      const { tag, tip } = branch ? this.branchTag(tab.id, branch, this.subRowTaken(inCard, status), t) : {};
       const item = h_flex().id(`tab-${tab.id}`).h(24).pl(35).pr(8).gap(8).items_center().rounded(6).text_size(12)
         .text_color(lit ? t.foreground : t.muted)
         .when(lit, (el) => el.bg(t.hover))
@@ -568,30 +567,49 @@ export default class Spaces extends View {
           props: { kind: "tab", path: lead?.cwd || s.folder || home(), on: s.machine ?? null, branch: lead?.branch ?? null } }))
         .when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).flex_none().text_color(t.muted) : image(program.icon).size(14).flex_none()))
         .child(div().flex_1().min_w(0).truncate().child(tabLabel(tab, ps)))
-        .when(Boolean(branch), (el) => el.child(this.branchTag(tab.id, branch, status, inCard, t)))
+        .when(Boolean(tag), (el) => el.child(tag))
         .when(Boolean(status), (el) => el.child(this.status(status, t)));
-      // A sample hover can't open the real tooltip, so it's drawn under the row.
-      return tip ? v_flex().gap(4).child(item).child(h_flex().justify_end().pr(8).child(div().px(8).py(4).rounded(6).border_1()
-        .border_color(t.border).bg(t.popover).text_size(11.5).text_color(t.foreground).child(branch))) : item;
+      return tip ? v_flex().flex_none().child(item).child(tip) : item;
     }));
   }
 
-  // A tab's git branch, cut to 10 characters. Hovering shows it whole: in the tag when the full name
-  // fits the row (Herdr can't measure text, so ~6.3px a character), else in a tooltip.
-  branchTag(id, branch, status_, inCard, t) {
-    const long = branch.length > 10;
-    const short = long ? `${branch.slice(0, 10)}\u2026` : branch;
-    const fits = this.fits(branch, status_, inCard);
-    const whole = long && fits && this.branchHover === id;
-    return div().id(`branch-${id}`).flex_none().h(16).px(5).rounded(4)
+  // A git branch as a tag, cut to 10 characters: { tag, tip }. Hovering shows it whole: the tag widens
+  // when the whole name fits beside the rest of the row (`taken` px), else `tip` opens under the row.
+  // Both slide. Herdr can't measure text ahead, so two hidden copies of it report their widths once drawn;
+  // until then the widths are estimated at ~6.3px a character.
+  branchTag(id, branch, taken, t) {
+    const tag = div().id(`branch-${id}`).flex_none().h(16).px(5).rounded(4)
       .border_1().border_color(t.foreground + "26").bg(t.foreground + "14")
-      .text_size(10.5).text_color(t.muted).flex().items_center()
-      .when(long, (el) => el.on_hover((over, cx) => {
+      .text_size(10.5).text_color(t.muted).flex().items_center();
+    if (branch.length <= 10) return { tag: tag.child(branch), tip: null };
+    const short = `${branch.slice(0, 10)}\u2026`;
+    const size = this.tagWidth[branch];
+    const known = size?.cut != null && size?.full != null;
+    const sidebar = find(layout(), "sidebar")?.size?.px ?? 0;
+    const fits = (known ? size.full : branch.length * 6.3) + 12 <= sidebar - taken;
+    const open = this.branchHover === id;
+    const measure = (which, text) => div().id(`branch-${id}-${which}`).absolute().left(0).top(0).opacity(0).whitespace_nowrap().child(text)
+      .on_size_change((s, cx) => {
+        const width = s.width / (settings().zoom || 1);
+        if (this.tagWidth[branch]?.[which] === width) return;
+        this.tagWidth[branch] = { ...this.tagWidth[branch], [which]: width };
+        cx.notify();
+      });
+    // The text is cut by characters, not by GPUI's truncate, whose ellipsis can land before the tenth
+    // character; the width only animates the reveal. The extra pixel absorbs measuring rounding.
+    const el = tag.relative().overflow_hidden()
+      .on_hover((over, cx) => {
         this.branchHover = over ? id : (this.branchHover === id ? null : this.branchHover);
         cx.notify();
-      }))
-      .when(long && !fits, (el) => el.tooltip(branch))
-      .child(whole ? branch : short);
+      })
+      .when(known, (el) => el.w((open && fits ? size.full : size.cut) + 12 + 1).transition("width", 120)
+        .child(div().flex_none().whitespace_nowrap().child(open && fits ? branch : short)))
+      .when(!known, (el) => el.child(short).child(measure("cut", short)).child(measure("full", branch)));
+    const tip = fits ? null : v_flex().id(`branch-tip-${id}`).flex_none().overflow_hidden()
+      .h(open ? 28 : 0).opacity(open ? 1 : 0).transition("height", 120).transition("opacity", 120)
+      .child(h_flex().pt(4).pr(8).justify_end().child(div().h(24).px(8).flex().items_center().rounded(6).border_1()
+        .border_color(t.border).bg(t.popover).text_size(11.5).text_color(t.foreground).whitespace_nowrap().child(branch)));
+    return { tag: el, tip };
   }
 
   // A saved space in a repo with other worktrees: their count on the row; clicking it unfolds them under the row.
@@ -622,7 +640,8 @@ export default class Spaces extends View {
       const inside = (cwd) => cwd === tree.path || cwd?.startsWith(`${tree.path}/`);
       const there = (s?.tabs ?? []).filter((tab) => ps.some((p) => p.tab === tab.id && inside(p.cwd)));
       const lit = there.length > 0;
-      return h_flex().id(id).h(24).pl(35).pr(8).gap(8).items_center().rounded(6).text_size(12)
+      const { tag, tip } = this.branchTag(id, tree.branch, this.subRowTaken(inCard, null), t);
+      const item = h_flex().id(id).h(24).pl(35).pr(8).gap(8).items_center().rounded(6).text_size(12)
         .text_color(lit ? t.foreground : t.muted)
         .when(lit, (el) => el.bg(t.hover))
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -636,7 +655,8 @@ export default class Spaces extends View {
         })
         .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(base(tree.path)))
-        .child(this.branchTag(id, tree.branch, null, inCard, t));
+        .child(tag);
+      return tip ? v_flex().flex_none().child(item).child(tip) : item;
     }));
   }
 
@@ -649,7 +669,7 @@ export default class Spaces extends View {
   }
 
   fill(id, t) {
-    return paint(this.src.colors()[id] ?? "ansi6", t);
+    return paint((shared("space.colors") ?? {})[id] ?? "ansi6", t);
   }
 
   // A group as a card: a title bar (click folds, drag reorders groups, right-click for its menu) over its spaces.
@@ -658,7 +678,7 @@ export default class Spaces extends View {
     const color = paint(gr.color, t);
     const rows = gr.folded ? [] : members.map((e) => this.savedRow(e, entries.indexOf(e), t, ps, collapsed));
     if (collapsed) return [railCell(div().id(`group-${gr.id}`).w(18).h(2).my(5).rounded(1).bg(color)), ...rows];
-    const list = this.src.groups();
+    const list = groups();
     const at = list.findIndex((g) => g.id === gr.id);
     const from = list.findIndex((g) => g.id === this.pressedGroup);
     const title = h_flex().id(`group-title-${gr.id}`).h(24).px(6).gap(7).items_center().rounded(6)
@@ -723,7 +743,7 @@ export default class Spaces extends View {
 
   // Spaces in order, each worktree space moved under its main checkout's.
   ordered() {
-    const sp = this.src.spaces(), ps = this.src.panes();
+    const sp = usable(), ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
@@ -744,7 +764,7 @@ export default class Spaces extends View {
     const order = sp.map(w => w.id);
     const target = out.map(r => r.w.id);
     const key = JSON.stringify([order, target, machines()]);
-    if (this.demo || order.every((id, i) => id === target[i])) {
+    if (order.every((id, i) => id === target[i])) {
       this.ordering = null;
     } else if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
       const moved = new Set();
@@ -764,14 +784,14 @@ export default class Spaces extends View {
   // The list: per machine, its saved spaces (`savedFor(machine)`: { rows, active }), then "Not saved" and
   // the rest. Under a header per machine once one isn't this computer; without one, the list as it always was.
   grouped(t, collapsed, savedFor, openOnly) {
-    const linked = new Set(this.src.saved().map((e) => e.space).filter(Boolean));
+    const linked = new Set(saved().map((e) => e.space).filter(Boolean));
     const rows = this.ordered().filter((r) => !linked.has(r.w.id));
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.src.saved().map(e => e.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...saved().map(e => e.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const divider = (m, unsaved) => openOnly || !unsaved ? [] : !collapsed
       ? [h_flex().id(`not-saved-${m ?? "local"}`).h(26).flex_none().px(8).pt(6).gap(8).items_center().text_size(11).text_color(t.dim)
         .child(div().flex_none().child("Not saved")).child(div().flex_1().h(1).bg(t.border))]
@@ -779,7 +799,7 @@ export default class Spaces extends View {
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || this.src.spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || usable().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
@@ -855,12 +875,12 @@ export default class Spaces extends View {
     });
   }
 
-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
+  // Only what's unusual, after the name: "herdr [spike] \u21912 \u21931", the branch as a tag: { tail, tip }. The repo or
   // branch goes when the name already says it (a worktree is named after its branch),
   // and master/main go: nearly every space is on one. When the row is full, it
   // and the name both start from their text's width and give way in proportion.
   // With 2 or more tabs the branch shows on each tab instead.
-  gitTail(g, tree, name, t, tabbed = false) {
+  gitTail(g, tree, name, t, tabbed, id, { trees = 0, status = null, inCard = false } = {}) {
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
@@ -871,25 +891,29 @@ export default class Spaces extends View {
     };
     const branch = tabbed || same(raw) || raw === "master" || raw === "main" ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
-    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
-    return h_flex()
+    const { tag, tip } = branch ? this.branchTag(id, branch, this.spaceRowTaken(name, repo, g, trees, status, inCard, tree), t) : {};
+    const tail = h_flex()
       .flex_auto()
-      .min_w(where ? SIDE_MIN : 0)
+      .min_w(repo || branch ? SIDE_MIN : 0)
       .gap(5)
       .justify_end()
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+      .when(Boolean(repo), (el) => el.child(div().min_w(0).truncate().child(repo)))
+      .when(Boolean(tag), (el) => el.child(tag))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+    return { tail, tip };
   }
 
   row({ w, i, g, tree }, t) {
     const on = w.active;
-    const fromIndex = this.pressed === null ? -1 : this.src.spaces().findIndex(s => s.id === this.pressed);
+    const fromIndex = this.pressed === null ? -1 : usable().findIndex(s => s.id === this.pressed);
     const fill = this.fill(w.id, t);
-    return this.withTabs(v_flex()
+    const status = w.tabs.length === 1 ? w.tabs[0].status : null;
+    const { tail, tip } = g ? this.gitTail(g, tree, w.name, t, w.tabs.length > 1, `space-${w.id}`, { status }) : { tail: div().flex_1(), tip: null };
+    const el = v_flex()
       .relative()
       .id(`space-${w.id}`)
       .px(8)
@@ -941,9 +965,11 @@ export default class Spaces extends View {
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t, w.tabs.length > 1) : div().flex_1())
-          .when(w.tabs.length > 1, (el) => el.child(this.tabCount(w.id, w, t))),
-      ), w.id, w, t, this.src.panes());
+          .child(tail)
+          .when(w.tabs.length > 1, (el) => el.child(this.tabCount(w.id, w, t)))
+          .when(Boolean(status), (el) => el.child(this.status(status, t))),
+      );
+    return this.withTabs(tip ? v_flex().flex_none().child(el).child(tip) : el, w.id, w, t, panes());
   }
 
   compact({ w, i }, t) {
@@ -966,12 +992,12 @@ export default class Spaces extends View {
     const t = theme();
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-    const sp = this.src.spaces();
-    const entries = this.src.saved();
+    const sp = usable();
+    const entries = saved();
     // Spaces hidden while their machine is down keep their colours.
-    const ids = new Set([...(this.demo ? sp : spaces()).map(p => p.id), ...entries.map(e => e.id)]);
-    const kept = Object.fromEntries(Object.entries(this.src.colors()).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(this.src.colors()).length;
+    const ids = new Set([...spaces().map(p => p.id), ...entries.map(e => e.id)]);
+    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
+    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
       if (kept[p.id] || p.name === "~") continue;
       const uses = c => Object.values(kept).filter(v => v === c).length;
@@ -984,15 +1010,15 @@ export default class Spaces extends View {
       kept[e.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
       changed = true;
     }
-    if (changed && !this.demo) setShared("space.colors", kept); // a sample copy writes nothing
-    const ps = this.src.panes();
-    const gs = this.src.groups();
+    if (changed) setShared("space.colors", kept);
+    const ps = panes();
+    const gs = groups();
     const known = new Set(gs.map((g) => g.id));
     const inGroup = (e) => known.has(e.group);
     const isActive = (e) => sp.some((p) => p.id === e.space && p.active);
     // Open only (shared("saved.openOnly")): the saved spaces with something open, in sidebar order, then the
     // unsaved ones, in one list without group cards or the "Not saved" divider.
-    const openOnly = Boolean(this.demo ? this.demo.openOnly : shared(OPEN_ONLY));
+    const openOnly = Boolean(shared(OPEN_ONLY));
     const isOpen = (e) => sp.some((p) => p.id === e.space && (p.tabs ?? []).length);
     // One machine's saved spaces: loose ones, then its own group cards (each group belongs to one machine).
     const savedFor = (m) => {

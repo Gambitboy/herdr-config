@@ -70,27 +70,12 @@ export default class Ports extends View {
     this.at = 0;
     this.ending = null; // pid pressed End on once
     this.note = null;
-    // props().demo: a sample for the Features page's screenshots, drawn instead of live data: { procs: [{ pid, path,
-    // addrs: [{ proto, host, port }], space, tab, color }], favorites: [port], search, range, udp, onlyFavorites,
-    // addresses, sort, desc, open, ending }. A sample copy polls nothing and writes no shared state.
-    this.demo = props()?.demo ?? null;
-    if (this.demo) {
-      const d = this.demo;
-      if (d.search) this.search.set_value(d.search);
-      if (d.range) this.range.set_value(d.range);
-      for (const k of ["udp", "onlyFavorites", "addresses", "sort", "desc"]) if (k in d) this[k] = d[k];
-      this.procs = (d.procs ?? []).map((p) => ({ ...p, name: p.path.split("/").pop(), terminal: null }));
-      this.updated = new Date();
-      this.applyDemo();
-      return;
-    }
     cx.spawn((cx) => this.refresh(cx));
     cx.timer.every(3000, (cx) => { cx.spawn((cx) => this.refresh(cx)); });
   }
 
   // Every listening TCP port and open UDP port, its process, and the Herdr tab it runs in.
   async refresh(cx) {
-    if (this.demo) return;
     const [tcp, udp, ps] = await Promise.all([
       out("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"]),
       out("lsof", ["-nP", "-iUDP", "-F", "pcn"]),
@@ -123,25 +108,11 @@ export default class Ports extends View {
       };
     });
     this.updated = new Date();
-    this.applyDemo();
     cx.notify();
-  }
-
-  // The sample's process to expand and to press End on once (by name).
-  applyDemo() {
-    const named = (name) => this.procs.find((p) => p.name === name);
-    if (this.demo?.open && named(this.demo.open)) { this.open.add(named(this.demo.open).pid); this.demo.open = null; }
-    if (this.demo?.ending && named(this.demo.ending)) {
-      const p = named(this.demo.ending);
-      this.ending = p.pid;
-      this.note = `Press End again to stop ${p.name} (pid ${p.pid})`;
-      this.demo.ending = null;
-    }
   }
 
   // Where a process runs in Herdr: { avatar, color, text } or null.
   where(p, ps, t) {
-    if (p.space) return { avatar: [...p.space][0]?.toUpperCase() ?? "?", color: paint(p.color, t), text: `${p.space} › ${p.tab}` };
     const pane = p.terminal && ps.find((x) => x.terminal === p.terminal);
     if (!pane) return null;
     const space = spaces().find((s) => (s.tabs ?? []).some((tab) => tab.id === pane.tab));
@@ -162,12 +133,10 @@ export default class Ports extends View {
     });
   }
 
-  favorites() { return this.demo ? this.demo.favorites ?? [] : favorites(); }
-
   // Processes with the addresses that pass the filters, sorted.
   shown() {
     const q = this.search.value().trim().toLowerCase();
-    const favs = new Set(this.favorites());
+    const favs = new Set(favorites());
     const keep = (a) => (a.proto === "tcp" ? this.tcp : this.udp)
       && (this.addresses === "all" || (this.addresses === "local" ? LOCAL.has(a.host) : !LOCAL.has(a.host)))
       && this.inRange(a.port) && (!this.onlyFavorites || favs.has(a.port));
@@ -182,7 +151,7 @@ export default class Ports extends View {
 
   // The rows the keyboard moves through: favorites, processes, and the addresses of expanded ones.
   items(list) {
-    const rows = this.favorites().map((port) => ({ kind: "fav", port }));
+    const rows = favorites().map((port) => ({ kind: "fav", port }));
     for (const p of list) {
       rows.push({ kind: "proc", p });
       if (this.open.has(p.pid)) rows.push(...p.addrs.map((a) => ({ kind: "addr", p, a })));
@@ -203,8 +172,7 @@ export default class Ports extends View {
   openPort(port) { exec("open", [`http://localhost:${port}`]); }
   copy(port, cx) { cx.write_to_clipboard(`localhost:${port}`); this.say(`Copied localhost:${port}`, cx); }
   favorite(port) {
-    const list = this.favorites();
-    if (this.demo) { this.demo.favorites = list.includes(port) ? list.filter((x) => x !== port) : [...list, port]; return; }
+    const list = favorites();
     setShared("ports.favorites", list.includes(port) ? list.filter((x) => x !== port) : [...list, port].sort((a, b) => a - b));
   }
   // End asks twice: the first press arms it for that pid.
@@ -212,7 +180,7 @@ export default class Ports extends View {
     if (!pid) return;
     if (this.ending !== pid) { this.ending = pid; this.say(`Press End again to stop ${name} (pid ${pid})`, cx); return; }
     this.ending = null;
-    if (!this.demo) exec("kill", [String(pid)]).then(() => cx.spawn((cx) => this.refresh(cx)));
+    exec("kill", [String(pid)]).then(() => cx.spawn((cx) => this.refresh(cx)));
     this.say(`Stopped ${name} (pid ${pid})`, cx);
   }
   say(text, cx) {
@@ -256,7 +224,7 @@ export default class Ports extends View {
     const list = this.shown();
     const rows = this.items(list);
     this.at = Math.min(this.at, Math.max(0, rows.length - 1));
-    const favs = this.favorites();
+    const favs = favorites();
     const ports = new Set(this.procs.flatMap((p) => p.addrs.filter((a) => a.proto === "tcp").map((a) => a.port)));
     const pad = (n) => String(n).padStart(2, "0");
     const time = this.updated ? `${pad(this.updated.getHours())}:${pad(this.updated.getMinutes())}:${pad(this.updated.getSeconds())}` : "–";

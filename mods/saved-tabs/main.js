@@ -159,7 +159,8 @@ export default class Tabs extends View {
     // Graph shows while a terminal in this space is in a git repository; it closes when none is.
     const tabIds = new Set((space?.tabs ?? []).map(c => c.id));
     const git = panes().some(p => tabIds.has(p.tab) && p.branch);
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), ...(git ? ["graph"] : [])];
+    // workspace.panels (set by the welcome) can name blocks this layout doesn't have.
+    const enabled = [...(shared("workspace.panels") ?? ["files"]), ...(git ? ["graph"] : [])].filter(id => body?.children?.some(c => c.id === id));
     if (!git && panel && !panel.hidden && body?.active === "graph") run("layout.hide", { id: "panel" });
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
@@ -178,9 +179,8 @@ export default class Tabs extends View {
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "saved-new-menu", kind: "popup", width: 250, height: 512 })))
+      .child(button("tab-new", "+", () => openOverlay({ mod: "saved-new-menu", kind: "popup", width: 250, height: 543 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-      .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .when(git, el => el.child(panelButton("graph", "Graph", "mods/git-graph/icons/graph.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/saved-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/saved-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))

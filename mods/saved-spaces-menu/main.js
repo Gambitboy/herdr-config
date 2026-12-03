@@ -2,7 +2,6 @@
 // { kind: "add" } | { kind: "saved", entry } | { kind: "unsaved", space } | { kind: "bulk" } |
 // { kind: "groups", entries } | { kind: "group", group } | { kind: "colors", group } |
 // { kind: "tab", path, branch } | { kind: "tree", repo, path, branch, tabs }.
-// props.demo: a sample { homeSaved } for the Features page's screenshots (the + menu as if Home were saved or not).
 // ↑/↓ move, Enter runs, Esc closes.
 // Saved spaces live in shared("saved.spaces"): [{ id, name, folder, machine, space, opening, group }] (machine: null on this computer);
 // groups in shared("saved.groups"): [{ id, name, color, folded, machine }] (machine: null on this computer);
@@ -113,7 +112,7 @@ const openInFiles = (folder) => window()?.platform === "linux"
 function items(p) {
   switch (p.kind) {
     case "add":
-      return [...((p.demo ? p.demo.homeSaved : savedHome()) ? [] : [["Home (~)", "plus", () => add(home())]]), chooseFolder(null)];
+      return [...(savedHome() ? [] : [["Home (~)", "plus", () => add(home())]]), chooseFolder(null)];
     case "saved": {
       const e = saved().find((x) => x.id === p.entry.id) ?? p.entry;
       const grouped = groups().some((g) => g.id === e.group);

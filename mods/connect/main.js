@@ -24,13 +24,6 @@ export default class Connect extends View {
     this.handle.focus();
     this.copied = null;
     this.rows = null;
-    // props().demo: a sample { phones, machine, wifi, tailscale, user, port } for the Features page's screenshots,
-    // shown instead of this computer's.
-    const d = props()?.demo;
-    if (d) {
-      this.rows = [["Machine", d.machine], ["Wi-Fi IP", d.wifi], ["Tailscale IP", d.tailscale], ["Username", d.user], ["Port", d.port]];
-      return;
-    }
     cx.spawn(async (cx) => {
       const [name, user, wifi, tailscale, port] = await Promise.all([
         out("scutil", ["--get", "ComputerName"]), out("id", ["-un"]),
@@ -50,7 +43,7 @@ export default class Connect extends View {
   render() {
     const t = theme();
     // Counted by the status bar (saved-status/linked.js).
-    this.phones = props()?.demo ? props().demo.phones : shared("connect.phones") ?? null;
+    this.phones = shared("connect.phones") ?? null;
     const row = ([label, value, note], i) => h_flex().id(`row-${i}`).h(30).px(8).gap(10).items_center().rounded(6)
       .when(Boolean(value), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { cx.write_to_clipboard(value); this.copied = i; cx.notify(); }))

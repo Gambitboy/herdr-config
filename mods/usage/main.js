@@ -28,7 +28,7 @@ export default class Usage extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.handle.focus();
-    if (!props()?.demo) setShared("usage.poll", Date.now());
+    setShared("usage.poll", Date.now());
     cx.timer.every(1000, (cx) => cx.notify());
   }
 
@@ -41,12 +41,10 @@ export default class Usage extends View {
 
   render() {
     const t = theme();
-    // props().demo: sample { accounts, shown } for the Features page's screenshots.
-    const demo = props()?.demo;
-    const all = demo?.accounts ?? shared("usage.accounts") ?? {};
+    const all = shared("usage.accounts") ?? {};
     const order = Object.keys(all);
-    const shown = demo?.shown ?? shared("usage.shown") ?? order[0];
-    const setup = !demo && shared("usage.setup");
+    const shown = shared("usage.shown") ?? order[0];
+    const setup = shared("usage.setup");
     const meter = (label, l, week) => h_flex().gap(10).items_center().text_size(12).text_color(t.muted)
       .child(div().w(76).flex_none().child(label))
       .child(div().flex_1().h(6).rounded(3).bg(t.border).overflow_hidden()

@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { machines, agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { machines, agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, settings } from "herdr";
 
 // Machines that can't be used now: shared("machines.down") (the core's verdict, kept by saved-spaces) and those whose layout can't be read.
 const downMachines = () => new Set([...(shared("machines.down") ?? []), ...machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name)]);
@@ -137,6 +137,36 @@ export default class Agents extends View {
 
   since(a) {
     return this.changed[a.address]?.at ?? 0;
+  }
+
+  // As tall as its rows, up to a third of the column it shares with spaces. It sizes by weight, not px:
+  // a weight keeps its share when the window resizes, and the share tells the column's height,
+  // which no mod can read.
+  fit() {
+    const { block, view, rows } = this.measured ?? {};
+    const column = find(layout(), "sidebar-lists");
+    const me = column?.children?.find((c) => c.id === "agents");
+    if (!block || !view || rows == null || !me) return;
+    const weights = column.children.reduce((sum, c) => sum + (c.hidden ? 0 : c.size?.weight ?? 0), 0);
+    const fixed = column.children.reduce((sum, c) => sum + (c.hidden ? 0 : c.size?.px ?? 0), 0);
+    const w = me.size?.weight;
+    if (!w) return run("layout.resize", { id: "agents", weight: weights / 2 || 1 });
+    const flex = (block * weights) / w;
+    const want = Math.max(me.min ?? 0, Math.min(block - view + rows, (flex + fixed) / 3));
+    if (Math.abs(want - block) < 1) return;
+    run("layout.resize", { id: "agents", weight: ((weights - w) * want) / (flex - want) });
+  }
+
+  // on_size_change reports window px; layout sizes are logical. The three sizes arrive one call
+  // each after a layout, so fitting waits for all of them rather than mixing two frames.
+  measure(key, height, cx) {
+    this.measured = { ...this.measured, [key]: height / (settings()?.zoom ?? 1) };
+    if (this.fitting) return;
+    this.fitting = true;
+    cx.timer.after(0, () => {
+      this.fitting = false;
+      this.fit();
+    });
   }
 
   rank(a) {
@@ -425,6 +455,8 @@ export default class Agents extends View {
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
 
     return v_flex()
+      .id("root")
+      .on_size_change((size, cx) => this.measure("block", size.height, cx))
       .size_full()
       .min_h(0)
       .bg(t.chrome)
@@ -457,7 +489,9 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always")
+        .on_size_change((size, cx) => this.measure("view", size.height, cx))
+        .child(v_flex().id("ag-rows").flex_none().on_size_change((size, cx) => this.measure("rows", size.height, cx)).children(rows)))
       .when(collapsed, (el) =>
         el.child(
           h_flex()

@@ -53,7 +53,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome",
+            "mod": "saved-chrome",
             "props": {
               "footer": true
             }
@@ -120,14 +120,6 @@
               }
             },
             {
-              "id": "features",
-              "type": "block",
-              "content": {
-                "mod": "features"
-              },
-              "hidden": true
-            },
-            {
               "id": "panel",
               "type": "column",
               "children": [
@@ -140,13 +132,6 @@
                       "type": "block",
                       "content": {
                         "mod": "saved-files"
-                      }
-                    },
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes"
                       }
                     },
                     {
