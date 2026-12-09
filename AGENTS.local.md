@@ -95,6 +95,17 @@ when nothing is open in them.
   chevron that folds the section), that machine's saved spaces and its own
   groups (empty ones too), then **Not saved** and its other spaces. A machine with
   no spaces shows **New space there**.
+- A connected remote machine's header shows, right after its name, its
+  CPU and memory use (a chip icon and `12%`, a memory icon and `40%`; amber from 70%, red from 90%;
+  CPU is the busy share of `/proc/stat` since the last check, memory
+  MemTotal less MemAvailable, so Linux machines only), its root
+  filesystem's use (a drive icon and `48%`, amber from 80%, red from
+  90%) and its average ping (`52 ms`, amber from 150, red from 300); hover
+  for free space and how many samples. `saved-spaces` times one
+  `hc exec --on <machine>` per machine (`df -P /`, `/proc/stat`'s first
+  line, `/proc/meminfo`), every 5 s for the first
+  minute after it starts, then every 30 s; ping is the average of the last
+  10 round trips. Hidden on the rail and while the machine isn't connected.
 - A machine header's **+** opens the folder browser: that machine's
   folders from its home, a path box (Enter goes to the typed folder, `~`
   works), `..` to go up, and **Add <folder>**, which saves the folder on
@@ -380,6 +391,10 @@ folder.
   HEAD and its letter (A new, M changed, D deleted, U conflict). A file shows
   when it was last edited: `now`, `5m`, `3h`, then the date (`18oct`), with
   the year when it isn't this year (`6jun25`).
+- **Drag:** drag a file or folder row onto a terminal to type its quoted
+  path there (no Enter). Claude Code turns a dropped image path into an
+  attached image. Rows from another machine drag their remote path; a
+  terminal on a different machine refuses them.
 - **Search:** the box under the title matches every file in the folder
   (Git's list without ignored files, else `find` 12 levels deep), all
   words in the path, names first, 200 shown. Enter opens the first.
@@ -422,7 +437,18 @@ folder.
 - **New file:** the file-plus icon in the tree's title bar (left of full
   screen) opens `md-new` (see Markdown files) for the
   panel's folder, on its machine, in the shown space.
-- **doc.js:** find, rendered Markdown, saving and following a file, shared
+- **Mermaid:** in rendered Markdown (the viewer's Read and `md-tab`),
+  each ```` ```mermaid ```` fence shows as a diagram, as wide as it is
+  drawn, narrowed to fit the view. Above it, Code switches to the
+  fence's text (then Diagram switches back; not saved) and Copy copies that
+  text; it reads Copied for 1.5 s after. `mmdr` (`cargo install
+  mermaid-rs-renderer`, found in `~/.cargo/bin` or PATH) draws it on this
+  computer, for files on other machines too, in its `dark` theme in dark
+  mode and `default` in light. Each diagram is drawn once per theme and
+  text, cached as `<mod>/.cache/mermaid/<theme>-<hash>.svg`. "Drawing
+  diagram…" shows meanwhile; if `mmdr` refuses, its error shows above the
+  fence's text. Find skips the text inside diagrams.
+- **doc.js:** find, rendered Markdown, Mermaid diagrams, saving and following a file, shared
   with `md-tab`. `mods/saved-files/doc.js` and `mods/md-tab/doc.js` are
   kept identical: Herdr loads a mod's modules only from its own folder.
 - **Full screen:** the icon at the top right hides `main` and gives `panel`

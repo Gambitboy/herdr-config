@@ -10,7 +10,7 @@ import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, setting
 import { ICONS } from "./icons.js";
 import { PER_FOLDER, git, directory, lineCounts, allFiles, isMedia, prepareMedia } from "./fs.js";
 import { inlineRows, addedRows, splitRows } from "./diff.js";
-import { Find, chord, isMarkdown, codeSyntax, markdownSyntax, markdownView, revealMarkdown, saveText, unsavedLabel, followFile } from "./doc.js";
+import { Find, Diagrams, chord, isMarkdown, codeSyntax, markdownSyntax, markdownView, revealMarkdown, saveText, unsavedLabel, followFile } from "./doc.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -127,6 +127,7 @@ function marked(text, marks, t) {
 
 export default class Files extends View {
   init(_props, cx) {
+    this.diagrams = new Diagrams("mods/saved-files");
     const p = props(), file = typeof p?.file === "string" ? p.file : null;
     this.pin = file ? { cwd: file.slice(0, file.lastIndexOf("/")) || "/", on: p.machine ?? null } : null;
     this.saved = new Map();
@@ -626,6 +627,7 @@ export default class Files extends View {
     return h_flex().id(id).h(28).flex_none().pl(8 + depth * 16).pr(8).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
       .on_click((_e, cx) => { if (dir) this.toggle(path, cx); else { this.show(path, cx); this.handle.focus(); } })
       .when(!this.on, el => el.on_mouse_down("right", () => this.openMenu(path, dir)))
+      .drag_paths([abs], { on: this.on ?? null })
       .child(dir ? svg(`mods/saved-files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
       .child(icon(label, dir, open))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(div().flex_none().max_w_full().truncate().child(label))
@@ -716,7 +718,7 @@ export default class Files extends View {
       .when(more, el => el.child(div().text_size(11.5).text_color(t.dim).child("Showing the first 50 pages")));
   }
 
-  viewer(t) {
+  viewer(t, cx) {
     if (this.fileError) return div().p(12).text_color(t.dim).child(this.fileError);
     if (this.media) return this.mediaView(t);
     if ((this.mode === "inline" || this.mode === "split") && this.rows) return this.diffView(t);
@@ -725,7 +727,7 @@ export default class Files extends View {
       return Editor.new(this.editor).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0);
     }
     if (this.mode === "read" && this.text !== null && isMarkdown(this.file)) {
-      return markdownView(`md-${this.root}/${this.file}`, this.dirty() ? this.editor.value() : this.disk, this.find, this.mdScroll, t).on_mouse_down("left", () => this.handle.focus());
+      return markdownView(`md-${this.root}/${this.file}`, this.dirty() ? this.editor.value() : this.disk, this.find, this.mdScroll, t, this.diagrams, cx).on_mouse_down("left", () => this.handle.focus());
     }
     if (this.mode === "read" && this.code) {
       const font = settings();
@@ -801,6 +803,6 @@ export default class Files extends View {
           .child(div().flex_1().min_w(0).truncate().text_color(t.blocked).child("Discard unsaved changes?"))
           .child(button("files-keep", "Cancel", t.foreground, cx => { this.confirm = false; cx.notify(); }))
           .child(button("files-discard", "Discard", t.blocked, cx => { this.show(null); cx.notify(); })))))
-      .child(this.file ? this.viewer(t) : this.tree(t));
+      .child(this.file ? this.viewer(t, cx) : this.tree(t));
   }
 }

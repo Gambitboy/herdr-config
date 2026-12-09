@@ -4,13 +4,14 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, ScrollHandle } from "gpui-base";
 import { props, readTextFile, theme, settings, home, checking, focused, panes, run } from "herdr";
-import { Find, chord, markdownSyntax, markdownView, revealMarkdown, saveText, unsavedLabel, followFile } from "./doc.js";
+import { Find, Diagrams, chord, markdownSyntax, markdownView, revealMarkdown, saveText, unsavedLabel, followFile } from "./doc.js";
 
 const MODES = [["read", "Read"], ["edit", "Edit"]];
 const GONE = "This file is no longer available";
 
 export default class MarkdownTab extends View {
   init(_props, cx) {
+    this.diagrams = new Diagrams("mods/md-tab");
     const p = props() ?? {};
     this.file = p.file ?? ""; this.on = p.machine ?? null;
     this.handle = cx.focus_handle();
@@ -124,17 +125,17 @@ export default class MarkdownTab extends View {
     });
   }
 
-  body(t) {
+  body(t, cx) {
     if (this.error) return div().p(12).text_color(t.dim).child(this.error);
     if (this.disk === null) return div().p(12).text_color(t.dim).child("Loading file…");
     if (this.mode === "edit") {
       const font = settings();
       return Editor.new(this.editor).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0);
     }
-    return markdownView(`md-${this.on ?? ""}:${this.file}`, this.text(), this.find, this.scroll, t).on_mouse_down("left", () => this.handle.focus());
+    return markdownView(`md-${this.on ?? ""}:${this.file}`, this.text(), this.find, this.scroll, t, this.diagrams, cx).on_mouse_down("left", () => this.handle.focus());
   }
 
-  render() {
+  render(cx) {
     const t = theme(), text = this.text(), dirty = this.dirty();
     if (text !== null) this.find.sync(text);
     const cut = this.file.lastIndexOf("/"), name = this.file.slice(cut + 1);
@@ -163,6 +164,6 @@ export default class MarkdownTab extends View {
         .when(dirty, (el) => el.child(h_flex().flex_none().gap(5).items_center().text_color(t.working)
           .child(div().size(7).rounded(4).bg(t.working)).child(unsavedLabel())))
         .when(Boolean(this.saveError), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.blocked).child(this.saveError)))))
-      .child(this.body(t));
+      .child(this.body(t, cx));
   }
 }

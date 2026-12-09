@@ -6,7 +6,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, settings } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, settings, checking } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -166,6 +166,14 @@ export default class Spaces extends View {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.refreshMachines(cx);
     cx.timer.every(5000, cx => this.refreshMachines(cx));
+    // Disk use and ping of connected remote machines: every 5 s for the first minute, then every 30 s.
+    this.health = {};
+    cx.spawn(async (cx) => {
+      for (let n = 0; ; n++) {
+        await this.checkHealth(cx);
+        await cx.sleep(n < 12 ? 5000 : 30000);
+      }
+    });
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
   }
@@ -271,6 +279,51 @@ export default class Spaces extends View {
       if (JSON.stringify(down) !== JSON.stringify(shared(DOWN) ?? [])) setShared(DOWN, down);
       cx.notify();
     });
+  }
+
+  // One `hc exec --on <machine> df -P /` per connected remote machine: its round trip is a ping sample
+  // (the last 10 are averaged), its output the root filesystem's use.
+  async checkHealth(cx) {
+    if (checking()) return;
+    for (const m of this.machines.filter((k) => k.state === "connected").map((k) => k.name)) {
+      const start = Date.now();
+      const r = await hc(["exec", "--on", m, "sh", "-c", "df -P /; head -1 /proc/stat; grep -E '^Mem(Total|Available):' /proc/meminfo"]).catch(() => null);
+      const ms = Date.now() - start, h = this.health[m] ?? (this.health[m] = { pings: [] });
+      if (!r?.stdout) continue;
+      h.pings = [...h.pings, ms].slice(-10);
+      const lines = r.stdout.trim().split("\n");
+      const f = lines.find((l) => /\s\/$/.test(l))?.split(/\s+/);
+      if (f) h.disk = { pct: parseInt(f[4], 10), free: Number(f[3]) * 1024, size: Number(f[1]) * 1024 };
+      // CPU: the busy share of /proc/stat since the last check. Memory: MemTotal less MemAvailable.
+      const cpu = lines.find((l) => l.startsWith("cpu "))?.trim().split(/\s+/).slice(1).map(Number);
+      if (cpu) {
+        const idle = cpu[3] + (cpu[4] || 0), total = cpu.reduce((a, b) => a + b, 0);
+        if (h.stat && total > h.stat.total) h.cpu = Math.round(100 * (1 - (idle - h.stat.idle) / (total - h.stat.total)));
+        h.stat = { idle, total };
+      }
+      const kb = (k) => Number(lines.find((l) => l.startsWith(k))?.match(/\d+/)?.[0]);
+      const memTotal = kb("MemTotal:"), memFree = kb("MemAvailable:");
+      if (memTotal && memFree >= 0) h.mem = Math.round(100 * (memTotal - memFree) / memTotal);
+    }
+    cx.notify();
+  }
+
+  // Storage % and average ping after a connected remote machine's name; amber and red past their limits.
+  healthTags(m, t) {
+    const h = this.health[m];
+    if (!h?.disk || !h.pings.length) return [];
+    const ping = Math.round(h.pings.reduce((a, b) => a + b, 0) / h.pings.length), pct = h.disk.pct;
+    const level = (v, amber, red) => (v >= red ? t.ansi1 : v >= amber ? t.blocked : t.dim);
+    const gb = (b) => `${(b / 1e9).toFixed(b < 1e10 ? 1 : 0)} GB`;
+    return [h_flex().id(`machine-health-${m}`).flex_none().gap(6).items_center()
+      .tooltip(`Disk /: ${pct}% used, ${gb(h.disk.free)} free of ${gb(h.disk.size)} · ping ${ping} ms (average of the last ${h.pings.length})`)
+      .when(h.cpu != null, (el) => el.child(h_flex().gap(3).items_center().text_color(level(h.cpu, 70, 90))
+        .child(svg("mods/saved-spaces/cpu.svg").size(11).flex_none()).child(`${h.cpu}%`)))
+      .when(h.mem != null, (el) => el.child(h_flex().gap(3).items_center().text_color(level(h.mem, 70, 90))
+        .child(svg("mods/saved-spaces/memory.svg").size(11).flex_none()).child(`${h.mem}%`)))
+      .child(h_flex().gap(3).items_center().text_color(level(pct, 80, 90))
+        .child(svg("mods/saved-spaces/hard-drive.svg").size(11).flex_none()).child(`${pct}%`))
+      .child(div().text_color(level(ping, 150, 300)).child(`${ping} ms`))];
   }
 
   rebuilt(machine) {
@@ -834,7 +887,9 @@ export default class Spaces extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
         .when(!collapsed, el => el.child(icon))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
-        .when(!collapsed, el => el.child(div().flex_1().truncate().child(m ?? "This computer"))
+        .when(!collapsed, el => el.child(div().flex_initial().min_w(0).truncate().child(m ?? "This computer"))
+          .when(Boolean(m) && connected, el => el.children(this.healthTags(m, t)))
+          .child(div().flex_1())
           .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
             .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))

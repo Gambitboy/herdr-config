@@ -1,8 +1,8 @@
 // Find in a file, rendered Markdown and saving edits, shared by the Files panel's viewer and the Markdown tab.
 // Kept identical in mods/saved-files/doc.js and mods/md-tab/doc.js: Herdr loads a mod's modules only from its own folder.
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, TextView } from "gpui-base";
-import { exec, writeTextFile, watchFolder, window } from "herdr";
+import { exec, writeTextFile, watchFolder, window, appHome, readTextFile, settings } from "herdr";
 
 const linux = () => window()?.platform === "linux";
 export const isMarkdown = (path) => /\.(md|markdown)$/i.test(path ?? "");
@@ -72,7 +72,7 @@ export class Find {
 
   // Markdown cut into blocks, kept for the last text asked about.
   blocksOf(text) {
-    if (this.blocksFor !== text) { this.blocksFor = text; this.blocks = blocks(text); }
+    if (this.blocksFor !== text) { this.blocksFor = text; this.blocks = parts(text).flatMap((p) => p.code === undefined ? blocks(p.text).map((b) => ({ start: p.start + b.start, text: b.text })) : [p]); }
     return this.blocks;
   }
 
@@ -112,6 +112,90 @@ function blocks(source) {
   return out;
 }
 
+// Markdown cut around its ```mermaid fences: [{ start, text }] for Markdown, [{ start, text, code }] for a diagram.
+function parts(source) {
+  const out = [];
+  let start = 0, pos = 0, fence = null, diagram = null;
+  for (const line of source.split("\n")) {
+    const at = pos, open = /^ {0,3}(`{3,}|~{3,})\s*(\S*)/.exec(line);
+    pos += line.length + 1;
+    if (fence) {
+      if (open && !open[2] && open[1][0] === fence[0] && open[1].length >= fence.length) {
+        if (diagram) { const end = Math.min(pos, source.length); out.push({ start: diagram.start, text: source.slice(diagram.start, end), code: source.slice(diagram.body, at) }); start = end; }
+        fence = null; diagram = null;
+      }
+      continue;
+    }
+    if (!open) continue;
+    fence = open[1];
+    if (open[2].toLowerCase() === "mermaid") {
+      if (at > start) out.push({ start, text: source.slice(start, at) });
+      diagram = { start: at, body: Math.min(pos, source.length) };
+    }
+  }
+  if (start < source.length) out.push({ start, text: source.slice(start) });
+  return out.filter((p) => p.code !== undefined || p.text.trim());
+}
+
+// Mermaid diagrams drawn to SVG by mmdr, in the dark or default theme as the appearance is, cached under dir
+// (a folder in the app home) by theme and text. A diagram is drawn once; render asks again until it is ready.
+export class Diagrams {
+  constructor(dir) { this.dir = `${dir}/.cache/mermaid`; this.done = new Map(); this.busy = new Set(); this.showCode = new Set(); this.width = 0; }
+
+  get(code, cx) {
+    const dark = settings().dark, key = `${dark ? "dark" : "light"}-${hash(code)}`;
+    if (this.done.has(key) || this.busy.has(key)) return this.done.get(key);
+    this.busy.add(key);
+    cx.spawn(async (cx) => {
+      const rel = `${this.dir}/${key}.svg`, abs = `${appHome()}/${rel}`;
+      let result;
+      try {
+        let svgText = await readTextFile(abs).catch(() => null);
+        if (!svgText) {
+          const r = await exec("sh", ["-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" | PATH="$HOME/.cargo/bin:$PATH" mmdr -i - -o "$2" -t "$3"', "sh", code, abs, dark ? "dark" : "default"]);
+          if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || "mmdr failed");
+          svgText = await readTextFile(abs);
+        }
+        const size = /<svg[^>]*\swidth="([\d.]+)"[^>]*\sheight="([\d.]+)"/.exec(svgText);
+        result = { src: rel, w: Number(size?.[1]) || 400, h: Number(size?.[2]) || 300 };
+      } catch (e) {
+        result = { error: String(e?.message ?? e) };
+      }
+      this.busy.delete(key);
+      this.done.set(key, result);
+      cx.notify();
+    });
+  }
+
+  // A diagram with Code (or Diagram, while its code shows) and Copy above it.
+  view(id, code, t, cx) {
+    const key = `${id}:${hash(code)}`, showCode = this.showCode.has(key), d = this.get(code, cx);
+    const button = (bid, label, action) => div().id(`${id}-${bid}`).h(22).px(8).flex().items_center().rounded(6).cursor_pointer()
+      .text_size(11.5).text_color(t.dim).border_1().border_color(t.border).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => action(cx)).child(label);
+    const bar = h_flex().gap(6).pb(4)
+      .child(button("toggle", showCode ? "Diagram" : "Code", (cx) => { if (showCode) this.showCode.delete(key); else this.showCode.add(key); cx.notify(); }))
+      .child(button("copy", this.copied === key ? "Copied" : "Copy", (cx) => {
+        cx.write_to_clipboard(code);
+        this.copied = key;
+        cx.notify();
+        cx.spawn(async (cx) => { await cx.sleep(1500); if (this.copied === key) { this.copied = null; cx.notify(); } });
+      }));
+    const source = () => TextView.markdown(`${id}-src`, "```\n" + code + "```").selectable(true);
+    const body = showCode ? source()
+      : !d ? div().text_size(12).text_color(t.dim).child("Drawing diagram…")
+      : d.error ? v_flex().gap(4).child(div().text_size(12).text_color(t.blocked).child(`Diagram failed: ${d.error}`)).child(source())
+      : (() => { const w = Math.min(d.w, this.width > 0 ? Math.max(80, this.width) : 600); return image(d.src).w(w).h(Math.round(w * d.h / d.w)).flex_none(); })();
+    return v_flex().py(6).child(bar).child(body);
+  }
+}
+
+function hash(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16);
+}
+
 // The level of the heading a block starts with, 0 for none; with only, 0 unless the block is that heading alone.
 function headingLevel(text, only) {
   const lines = text.trimEnd().split("\n");
@@ -128,15 +212,25 @@ const ABOVE = [0, 27.5, 29.5, 22, 19.5, 18, 16.5], BELOW = [9.5, 9, 6.5, 5.5, 5,
 // Rendered Markdown in a scroll area tracked by scroll. While the find bar has matches they are painted and the
 // text is cut into blocks, so revealMarkdown can scroll to the current one; otherwise one view keeps selection
 // working across the whole text.
-export function markdownView(id, source, find, scroll, t) {
-  const area = v_flex().id(`${id}-area`).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(scroll).px(20).py(14).text_size(14).text_color(t.foreground);
+// ```mermaid fences show as diagrams; with any, the text is cut around them.
+export function markdownView(id, source, find, scroll, t, diagrams, cx) {
+  const area = v_flex().id(`${id}-area`).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(scroll).px(20).py(14).text_size(14).text_color(t.foreground)
+    .on_size_change((size, cx) => { const w = size.width / (settings().zoom || 1) - 40; if (Math.abs(w - diagrams.width) > 1) { diagrams.width = w; cx.notify(); } });
   const matches = find.shown ? find.matches : [];
-  if (!matches.length) return area.child(TextView.markdown(id, source).selectable(true));
-  const parts = find.blocksOf(source);
+  if (!matches.length) {
+    const cut = parts(source);
+    if (!cut.some((p) => p.code !== undefined)) return area.child(TextView.markdown(id, source).selectable(true));
+    return area.children(cut.map((p, n) => p.code !== undefined ? diagrams.view(`${id}-${n}`, p.code, t, cx) : TextView.markdown(`${id}-${n}`, p.text).selectable(true)));
+  }
+  const parts_ = find.blocksOf(source);
   let i = 0;
-  return area.children(parts.map((b, n) => {
+  return area.children(parts_.map((b, n) => {
+    if (b.code !== undefined) {
+      for (; i < matches.length && matches[i].start < b.start + b.text.length; i++);
+      return diagrams.view(`${id}-${n}`, b.code, t, cx);
+    }
     const level = headingLevel(b.text, false);
-    const space = n === 0 ? 0 : level ? ABOVE[level] : BELOW[headingLevel(parts[n - 1].text, true)];
+    const space = n === 0 ? 0 : level ? ABOVE[level] : BELOW[headingLevel(parts_[n - 1].text, true)];
     let view = TextView.markdown(`${id}-${n}`, b.text).selectable(true);
     const end = b.start + b.text.length;
     for (; i < matches.length && matches[i].start < end; i++) {
