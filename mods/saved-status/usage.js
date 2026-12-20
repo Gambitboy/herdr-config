@@ -14,12 +14,28 @@ export async function accounts() {
 }
 export const configDir = (a) => `${home()}/${a.dir ?? ".claude"}`;
 
-// Prints the access token's expiry and the login's (refresh token's) expiry (ms), then the usage JSON while the token is valid. The token goes to curl on stdin, never in argv.
+// Prints the access token's expiry and the login's (refresh token's) expiry (ms), then the usage JSON while the token is valid.
+// An expired access token is first refreshed with the refresh token and the new login saved back. Tokens never go in argv.
 // The login is the Keychain entry $2 on macOS, or the file $2 (<config dir>/.credentials.json) elsewhere.
 const FETCH = `
 if [ "$1" = keychain ]; then c=$(security find-generic-password -s "$2" -w 2>/dev/null) || exit 3
 else c=$(cat "$2" 2>/dev/null) || exit 3; fi
 e=$(printf %s "$c" | jq -r '.claudeAiOauth.expiresAt // 0')
+if [ "$e" -le "$(( $(date +%s) * 1000 + 60000 ))" ]; then
+  r=$(printf %s "$c" | jq -c '{grant_type: "refresh_token", refresh_token: .claudeAiOauth.refreshToken, client_id: "9d1c250a-e61b-44d9-88ed-5944d1962f5e"}' |
+    curl -s -m 15 -H 'Content-Type: application/json' --data-binary @- https://platform.claude.com/v1/oauth/token)
+  n=$(printf %s "$r" | jq -c --argjson c "$c" --argjson now "$(( $(date +%s) * 1000 ))" '
+    select(.access_token) | $c | .claudeAiOauth += {accessToken: $r.access_token, expiresAt: ($now + $r.expires_in * 1000)}
+    | if $r.refresh_token then .claudeAiOauth.refreshToken = $r.refresh_token else . end
+    | if $r.refresh_token_expires_in then .claudeAiOauth.refreshTokenExpiresAt = ($now + $r.refresh_token_expires_in * 1000) else . end' --argjson r "$r" 2>/dev/null)
+  if [ -n "$n" ]; then
+    if [ "$1" = keychain ]; then
+      a=$(security find-generic-password -s "$2" 2>/dev/null | sed -n 's/.*"acct"<blob>="\\(.*\\)"/\\1/p')
+      printf 'add-generic-password -U -a "%s" -s "%s" -X %s\n' "$a" "$2" "$(printf %s "$n" | xxd -p | tr -d '\n')" | security -i >/dev/null 2>&1
+    else (umask 077; printf %s "$n" > "$2.tmp" && mv "$2.tmp" "$2"); fi
+    c=$n; e=$(printf %s "$c" | jq -r '.claudeAiOauth.expiresAt // 0')
+  fi
+fi
 printf %s "$c" | jq -r '"\\(.claudeAiOauth.expiresAt // 0) \\(.claudeAiOauth.refreshTokenExpiresAt // 0)"'
 [ "$e" -gt "$(( $(date +%s) * 1000 + 60000 ))" ] || exit 0
 printf %s "$c" | jq -r '"Authorization: Bearer " + .claudeAiOauth.accessToken' |
